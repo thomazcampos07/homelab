@@ -9,12 +9,31 @@ updates:
       - "/wireguard"
       - "/beszel"
       - "/backup"
+      - "/whatsapp"
     schedule:
       interval: "weekly"
       day: "saturday"
       timezone: "America/Sao_Paulo"
     commit-message:
       prefix: "Atualiza imagem"
+
+  - package-ecosystem: "docker"
+    directory: "/whatsapp/espelho"
+    schedule:
+      interval: "weekly"
+      day: "saturday"
+      timezone: "America/Sao_Paulo"
+    commit-message:
+      prefix: "Atualiza imagem"
+
+  - package-ecosystem: "pip"
+    directory: "/whatsapp/espelho"
+    schedule:
+      interval: "weekly"
+      day: "saturday"
+      timezone: "America/Sao_Paulo"
+    commit-message:
+      prefix: "Atualiza dependencia"
 
   - package-ecosystem: "github-actions"
     directory: "/"

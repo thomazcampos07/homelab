@@ -23,7 +23,7 @@ DOCKER=/home/admin/docker
 STATE=$DOCKER/.deploy
 MANIFEST=$STATE/manifest
 # WireGuard por ultimo: o deploy dele derruba o tunel do proprio runner.
-SERVICES=(beszel backup pihole wireguard)
+SERVICES=(beszel backup whatsapp pihole wireguard)
 HEALTH_TIMEOUT=${HEALTH_TIMEOUT:-90}
 STABLE_WAIT=${STABLE_WAIT:-10}
 
@@ -192,6 +192,7 @@ service_ok() {
   case "$1" in
     pihole)    docker exec pihole dig @127.0.0.1 google.com +short +time=5 +tries=2 >/dev/null 2>&1 ;;
     beszel)    curl -fsS -m 5 http://localhost:8090/api/health >/dev/null 2>&1 ;;
+    whatsapp)  curl -fsS -m 5 http://127.0.0.1:3010/app/info >/dev/null 2>&1 ;;
     wireguard) docker exec wireguard wg show wg0 >/dev/null 2>&1 ;;
     *)         true ;;
   esac

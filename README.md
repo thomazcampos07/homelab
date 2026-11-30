@@ -36,6 +36,7 @@ flowchart LR
 | [`wireguard/`](wireguard/) | VPN with DuckDNS for the dynamic public IP. Routes all client traffic through the tunnel so ad blocking follows the devices outside home. |
 | [`beszel/`](beszel/) | Monitoring (CPU, memory, disk, temperature, containers) with Telegram alerts, plus a dead man's switch for when the Pi itself is down. |
 | [`backup/`](backup/) | Weekly encrypted backup to Google Drive of all state that Git does not hold. |
+| [`whatsapp/`](whatsapp/) | Mirrors a public Telegram channel into WhatsApp groups: an unofficial WhatsApp client (whatsmeow-based HTTP API) plus a small Python mirror that reposts each new post with the same photo and text. |
 | [`deploy/`](deploy/) | CI/CD: every merge to `main` is validated and deployed to the Pi, with `.env` files built from GitHub secrets, health checks and automatic rollback. |
 
 Each folder mirrors a folder in `~/docker/` on the Pi and has its own README

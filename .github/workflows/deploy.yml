@@ -18,6 +18,7 @@ on:
       - "wireguard/**"
       - "beszel/**"
       - "backup/**"
+      - "whatsapp/**"
       - "deploy/**"
       - ".github/workflows/deploy.yml"
       - ".github/workflows/ci.yml"
@@ -67,12 +68,14 @@ jobs:
           BESZEL_KEY: ${{ secrets.BESZEL_KEY }}
           BESZEL_HC_PING_URL: ${{ secrets.BESZEL_HC_PING_URL }}
           BACKUP_HC_PING_URL: ${{ secrets.BACKUP_HC_PING_URL }}
+          WHATSAPP_CANAL: ${{ secrets.WHATSAPP_CANAL }}
+          WHATSAPP_GRUPOS: ${{ secrets.WHATSAPP_GRUPOS }}
           PIHOLE_CLIENTS_LIST: ${{ secrets.PIHOLE_CLIENTS_LIST }}
         run: |
           bundle="$RUNNER_TEMP/bundle"
           mkdir -p "$bundle/repo"
           deploy/render-env.sh "$bundle/env"
-          git archive HEAD pihole wireguard beszel backup deploy | tar -x -C "$bundle/repo"
+          git archive HEAD pihole wireguard beszel backup whatsapp deploy | tar -x -C "$bundle/repo"
           git rev-parse HEAD > "$bundle/sha"
           tar -C "$bundle" -czf "$RUNNER_TEMP/bundle.tar.gz" .
           rm -rf "$bundle"

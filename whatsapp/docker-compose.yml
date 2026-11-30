@@ -1,0 +1,55 @@
+services:
+  # Cliente do WhatsApp (whatsmeow) com API HTTP. Rede do host e so em
+  # 127.0.0.1: a API fica sem senha porque nada de fora alcanca a porta.
+  # A sessao do numero fica em ./storages (fora do Git e do deploy).
+  gowa:
+    container_name: gowa
+    image: aldinokemal2104/go-whatsapp-web-multidevice:v9.11.0
+    network_mode: host
+    environment:
+      APP_HOST: 127.0.0.1
+      APP_PORT: "3010"
+      APP_OS: Preco Caiu
+      APP_TIMEZONE: America/Sao_Paulo
+      APP_UI_ENABLED: "false"
+      APP_UI_AUTO_UPDATE: "false"
+      WHATSAPP_AUTO_REJECT_CALL: "true"
+    volumes:
+      - ./storages:/app/storages
+    mem_limit: 150m
+    logging:
+      driver: json-file
+      options:
+        max-size: 200k
+        max-file: "3"
+    restart: unless-stopped
+
+  # Le o canal publico do Telegram e repassa os posts novos aos grupos.
+  # Imagem construida no proprio Pi (pull_policy: build), a partir de ./espelho.
+  espelho:
+    container_name: espelho
+    image: homelab/espelho:local
+    build: ./espelho
+    pull_policy: build
+    # ./data precisa existir e ser do admin (uid 1000) antes do primeiro deploy
+    user: "1000:1000"
+    network_mode: host
+    depends_on:
+      - gowa
+    environment:
+      WHATSAPP_CANAL: ${WHATSAPP_CANAL}
+      WHATSAPP_GRUPOS: ${WHATSAPP_GRUPOS}
+      GOWA_URL: http://127.0.0.1:3010
+      GOWA_DEVICE: precocaiu
+      INTERVALO: "300"
+      IDADE_MAX: "7200"
+      PAUSA_ENTRE_GRUPOS: "20"
+    volumes:
+      - ./data:/data
+    mem_limit: 120m
+    logging:
+      driver: json-file
+      options:
+        max-size: 200k
+        max-file: "3"
+    restart: unless-stopped
