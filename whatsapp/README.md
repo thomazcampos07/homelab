@@ -36,6 +36,7 @@ mensagem para pessoas).
 |---|---|---|
 | `WHATSAPP_CANAL` | `WHATSAPP_CANAL` | Nome do canal do Telegram (o que vem depois de `t.me/`) |
 | `WHATSAPP_GRUPOS` | `WHATSAPP_GRUPOS` | IDs dos grupos (`<número>@g.us`), separados por vírgula, sem espaço |
+| `WHATSAPP_AMAZON_TAG` | `WHATSAPP_AMAZON_TAG` | Tag de afiliado da Amazon só do WhatsApp (`nome-20`), trocada no `tag=` dos links da Amazon para medir as vendas separadas. Fora do formato, o link sai igual ao do canal |
 
 O ID do grupo sai da API do `gowa`, no Pi:
 `curl -s -H "X-Device-Id: precocaiu" http://127.0.0.1:3010/user/my/groups`.
