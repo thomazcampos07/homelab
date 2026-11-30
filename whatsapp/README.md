@@ -36,8 +36,9 @@ Antes de cada ciclo o espelho pergunta ao `gowa` (`/app/status`) se o número
 segue conectado.
 
 - Ciclo bom (página lida, envios ok, número conectado): ping de sucesso.
-- Número deslogado: `/fail`, alerta na hora. Conectar de novo pelo roteiro
-  de Operação abaixo.
+- Número deslogado em dois ciclos seguidos: `/fail`, alerta na hora. Um
+  ciclo só é o `gowa` restaurando a sessão num deploy ou reinício. Conectar
+  de novo pelo roteiro de Operação abaixo.
 - Qualquer outro erro (Telegram fora, envio falhando, container parado):
   nada é enviado e o silêncio vira alerta depois de 15 min de tolerância.
 
