@@ -47,6 +47,9 @@ PAGE = "https://t.me/s/{canal}"
 USER_AGENT = "Mozilla/5.0 (X11; Linux aarch64) espelho/1.0"
 URL_IN_STYLE = re.compile(r"url\('([^']+)'\)")
 ALLOWED = {"b", "strong", "i", "em", "u", "s", "del", "code", "pre", "a"}
+# Post do canal que divulga o próprio grupo ("também estamos no WhatsApp")
+# não faz sentido dentro do grupo: fica de fora.
+CONVITE_WHATSAPP = "chat.whatsapp.com/"
 # Proporção (largura / altura) que o WhatsApp mostra sem espremer.
 MIN_RATIO, MAX_RATIO = 0.8, 1.25
 
@@ -342,6 +345,10 @@ def cycle(
         age = (now - post.date).total_seconds() if post.date else 0
         if age > max_age:
             log.info("post %d com %d min, pulado", post.id, age // 60)
+            estado.save(post.id)
+            continue
+        if CONVITE_WHATSAPP in post.text:
+            log.info("post %d divulga o WhatsApp, pulado", post.id)
             estado.save(post.id)
             continue
         caption = to_whatsapp(retag(post.text, amazon_tag))
