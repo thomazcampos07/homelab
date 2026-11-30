@@ -142,3 +142,43 @@ class CycleTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RetagTest(unittest.TestCase):
+    HTML = (
+        '👉 <a href="https://www.amazon.com.br/dp/B0TESTE123?th=1&amp;tag=velha-20&amp;psc=1">'
+        "https://www.amazon.com.br/dp/B0TESTE123?th=1&amp;tag=velha-20&amp;psc=1</a>"
+    )
+
+    def test_troca_no_link_e_no_texto(self):
+        out = espelho.to_whatsapp(espelho.retag(self.HTML, "nova-20"))
+        self.assertEqual(
+            out, "👉 https://www.amazon.com.br/dp/B0TESTE123?th=1&tag=nova-20&psc=1"
+        )
+
+    def test_tag_como_primeiro_parametro(self):
+        url = "https://www.amazon.com.br/dp/B0TESTE123?tag=velha-20"
+        self.assertEqual(
+            espelho.retag(url, "nova-20"),
+            "https://www.amazon.com.br/dp/B0TESTE123?tag=nova-20",
+        )
+
+    def test_tag_invalida_ou_vazia_nao_mexe(self):
+        for tag in (None, "", "nova", "Nova-20", "nova 20"):
+            self.assertEqual(espelho.retag(self.HTML, tag), self.HTML)
+
+    def test_outras_lojas_ficam_iguais(self):
+        text = '<a href="https://meli.la/abc?tag=x-20">https://meli.la/abc?tag=x-20</a>'
+        self.assertEqual(espelho.retag(text, "nova-20"), text)
+
+    def test_ciclo_usa_a_tag(self):
+        post = espelho.Post(id=200, text=self.HTML, photo=None, date=NOW)
+        with tempfile.TemporaryDirectory() as tmp:
+            estado = espelho.Estado(Path(tmp) / "estado.json")
+            estado.save(199)
+            gowa = FakeGowa()
+            espelho.cycle(
+                [post], estado, gowa, ["g@g.us"], 7200, 0, NOW, amazon_tag="nova-20"
+            )
+        self.assertIn("tag=nova-20", gowa.sent[0][2])
+        self.assertNotIn("velha", gowa.sent[0][2])

@@ -13,7 +13,7 @@ Na primeira execução só marca o último post como visto: o passado não sai.
 Post mais velho que IDADE_MAX não sai (preço velho, Pi que ficou fora do ar).
 
 Variáveis (ver README): WHATSAPP_CANAL, WHATSAPP_GRUPOS (JIDs separados por
-vírgula), GOWA_URL, GOWA_DEVICE, INTERVALO, IDADE_MAX, PAUSA_ENTRE_GRUPOS e
+vírgula), WHATSAPP_AMAZON_TAG, GOWA_URL, GOWA_DEVICE, INTERVALO, IDADE_MAX, PAUSA_ENTRE_GRUPOS e
 ESTADO. Para pausar: `docker stop espelho` (o gowa segue conectado).
 """
 
@@ -151,6 +151,22 @@ TAGS = [
 ]
 
 
+AMAZON_TAG_PARAM = re.compile(
+    r"(https?://(?:www\.)?amazon\.com\.br/[^\s\"<>]*?[?&](?:amp;)?tag=)[^&\s\"<>]+"
+)
+VALID_TAG = re.compile(r"^[a-z0-9][a-z0-9-]*-2[0-9]$")
+
+
+def retag(text: str, tag: str | None) -> str:
+    """Troca a tag de afiliado nos links da Amazon pela do WhatsApp, para medir
+    as vendas separadas. Tag vazia ou fora do formato "nome-20": não mexe (o
+    link sai igual ao do Telegram, nunca quebrado). Links curtos (meli.la,
+    s.shopee.com.br, tidd.ly) não têm tag visível e ficam como vieram."""
+    if not tag or not VALID_TAG.match(tag):
+        return text
+    return AMAZON_TAG_PARAM.sub(lambda m: m.group(1) + tag, text)
+
+
 def to_whatsapp(text: str) -> str:
     """HTML do Telegram -> texto do WhatsApp, com a mesma redação."""
 
@@ -159,7 +175,7 @@ def to_whatsapp(text: str) -> str:
         plain = html.unescape(re.sub(r"<[^>]+>", "", label)).strip()
         return url if plain == url else f"{label} {url}"
 
-    text = re.sub(r'<a href="([^"]+)">(.*?)</a>', link, text, flags=re.S)
+    text = re.sub(r'<a href="([^"]+)">(.*?)</a>', link, text, flags=re.DOTALL)
     for pat, rep in TAGS:
         text = re.sub(pat, rep, text)
     text = re.sub(r"<[^>]+>", "", text)
@@ -269,6 +285,7 @@ def cycle(
     max_age: float,
     gap: float,
     now: datetime,
+    amazon_tag: str | None = None,
     fetch=http_get,
     sleep=time.sleep,
 ) -> int:
@@ -289,7 +306,7 @@ def cycle(
             log.info("post %d com %d min, pulado", post.id, age // 60)
             estado.save(post.id)
             continue
-        caption = to_whatsapp(post.text)
+        caption = to_whatsapp(retag(post.text, amazon_tag))
         image = square_photo(fetch(post.photo)) if post.photo else None
         for i, group in enumerate(groups):
             if i:
@@ -330,6 +347,11 @@ def main() -> None:
     max_age = float(os.environ.get("IDADE_MAX", "7200"))
     gap = float(os.environ.get("PAUSA_ENTRE_GRUPOS", "20"))
     estado = Estado(Path(os.environ.get("ESTADO", "/data/estado.json")))
+    amazon_tag = os.environ.get("WHATSAPP_AMAZON_TAG", "").strip() or None
+    if amazon_tag and not VALID_TAG.match(amazon_tag):
+        log.warning(
+            "WHATSAPP_AMAZON_TAG fora do formato nome-20: links da Amazon sem troca"
+        )
     log.info("espelho no ar: %d grupo(s), ciclo de %ds", len(groups), interval)
     prefer_ipv4()
     while True:
@@ -343,10 +365,11 @@ def main() -> None:
                 max_age,
                 gap,
                 datetime.now(UTC),
+                amazon_tag,
             )
             # Uma linha por ciclo: sem ela, "nada novo" parecia travado
             log.info("ciclo ok: %d enviado(s), último post %s", sent, estado.last_id())
-        except Exception as e:  # um ciclo ruim não derruba o serviço
+        except Exception as e:  # noqa: BLE001 - um ciclo ruim não derruba o serviço
             log.warning("ciclo falhou: %s: %s", type(e).__name__, str(e)[:200])
         time.sleep(interval)
 

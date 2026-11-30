@@ -39,6 +39,7 @@ services:
     environment:
       WHATSAPP_CANAL: ${WHATSAPP_CANAL}
       WHATSAPP_GRUPOS: ${WHATSAPP_GRUPOS}
+      WHATSAPP_AMAZON_TAG: ${WHATSAPP_AMAZON_TAG}
       GOWA_URL: http://127.0.0.1:3010
       GOWA_DEVICE: precocaiu
       INTERVALO: "300"
