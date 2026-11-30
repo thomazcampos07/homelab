@@ -208,18 +208,38 @@ class TickTest(unittest.TestCase):
     def run_cycle(self):
         self.cycles += 1
 
+    def tick(self, gowa, run_cycle=None):
+        espelho.Saude(gowa, self.hc).tick(run_cycle or self.run_cycle)
+
     def test_ciclo_bom_pinga(self):
-        espelho.tick(SessionGowa(), self.hc, self.run_cycle)
+        self.tick(SessionGowa())
         self.assertEqual((self.cycles, self.hc.pings), (1, [False]))
 
-    def test_numero_deslogado_manda_fail_e_nao_espelha(self):
-        espelho.tick(
-            SessionGowa(connected=False, logged_in=False), self.hc, self.run_cycle
-        )
+    def test_deslogado_na_subida_nao_alarma(self):
+        saude = espelho.Saude(SessionGowa(connected=False, logged_in=False), self.hc)
+        saude.tick(self.run_cycle)
+        self.assertEqual((self.cycles, self.hc.pings), (0, []))
+        saude.gowa = SessionGowa()
+        saude.tick(self.run_cycle)
+        self.assertEqual((self.cycles, self.hc.pings), (1, [False]))
+
+    def test_deslogado_dois_ciclos_seguidos_manda_fail(self):
+        saude = espelho.Saude(SessionGowa(connected=False, logged_in=False), self.hc)
+        saude.tick(self.run_cycle)
+        saude.tick(self.run_cycle)
         self.assertEqual((self.cycles, self.hc.pings), (0, [True]))
 
+    def test_volta_a_logar_zera_a_contagem(self):
+        saude = espelho.Saude(SessionGowa(logged_in=False), self.hc)
+        saude.tick(self.run_cycle)
+        saude.gowa = SessionGowa()
+        saude.tick(self.run_cycle)
+        saude.gowa = SessionGowa(logged_in=False)
+        saude.tick(self.run_cycle)
+        self.assertEqual(self.hc.pings, [False])
+
     def test_sem_conexao_fica_em_silencio(self):
-        espelho.tick(SessionGowa(connected=False), self.hc, self.run_cycle)
+        self.tick(SessionGowa(connected=False))
         self.assertEqual((self.cycles, self.hc.pings), (0, []))
 
     def test_ciclo_com_erro_nao_pinga(self):
@@ -227,7 +247,7 @@ class TickTest(unittest.TestCase):
             raise RuntimeError("telegram fora")
 
         with self.assertRaises(RuntimeError):
-            espelho.tick(SessionGowa(), self.hc, boom)
+            self.tick(SessionGowa(), boom)
         self.assertEqual(self.hc.pings, [])
 
 

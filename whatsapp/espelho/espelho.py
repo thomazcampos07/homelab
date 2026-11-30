@@ -371,18 +371,33 @@ def prefer_ipv4() -> None:
     socket.getaddrinfo = ipv4_first
 
 
-def tick(gowa: Gowa, hc: Healthcheck, run_cycle) -> None:
-    """Um ciclo com saúde: confere a sessão, espelha e só então pinga."""
-    connected, logged_in = gowa.session()
-    if not logged_in:
-        log.warning("número deslogado do WhatsApp: parear de novo (README)")
-        hc.ping(fail=True)
-        return
-    if not connected:
-        log.warning("gowa sem conexão com o WhatsApp; tenta no próximo ciclo")
-        return
-    run_cycle()
-    hc.ping()
+class Saude:
+    """Um ciclo com saúde: confere a sessão, espelha e só então pinga.
+
+    Deslogado só vira /fail no segundo ciclo seguido: num deploy ou na subida
+    do Pi o gowa leva cerca de 1 s para restaurar a sessão, e a primeira
+    pergunta sai "deslogado" (alarme falso em 30/11)."""
+
+    def __init__(self, gowa: Gowa, hc: Healthcheck):
+        self.gowa, self.hc = gowa, hc
+        self.deslogado = 0
+
+    def tick(self, run_cycle) -> None:
+        connected, logged_in = self.gowa.session()
+        if not logged_in:
+            self.deslogado += 1
+            if self.deslogado < 2:
+                log.info("número deslogado (gowa subindo?); confere no próximo ciclo")
+                return
+            log.warning("número deslogado do WhatsApp: parear de novo (README)")
+            self.hc.ping(fail=True)
+            return
+        self.deslogado = 0
+        if not connected:
+            log.warning("gowa sem conexão com o WhatsApp; tenta no próximo ciclo")
+            return
+        run_cycle()
+        self.hc.ping()
 
 
 def main() -> None:
@@ -425,9 +440,10 @@ def main() -> None:
         # Uma linha por ciclo: sem ela, "nada novo" parecia travado
         log.info("ciclo ok: %d enviado(s), último post %s", sent, estado.last_id())
 
+    saude = Saude(gowa, hc)
     while True:
         try:
-            tick(gowa, hc, run_cycle)
+            saude.tick(run_cycle)
         except Exception as e:  # noqa: BLE001 - um ciclo ruim não derruba o serviço
             log.warning("ciclo falhou: %s: %s", type(e).__name__, str(e)[:200])
         time.sleep(interval)
