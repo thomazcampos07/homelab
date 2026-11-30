@@ -13,8 +13,13 @@ Na primeira execução só marca o último post como visto: o passado não sai.
 Post mais velho que IDADE_MAX não sai (preço velho, Pi que ficou fora do ar).
 
 Variáveis (ver README): WHATSAPP_CANAL, WHATSAPP_GRUPOS (JIDs separados por
-vírgula), WHATSAPP_AMAZON_TAG, GOWA_URL, GOWA_DEVICE, INTERVALO, IDADE_MAX, PAUSA_ENTRE_GRUPOS e
-ESTADO. Para pausar: `docker stop espelho` (o gowa segue conectado).
+vírgula), WHATSAPP_AMAZON_TAG, WHATSAPP_HC_PING_URL, GOWA_URL, GOWA_DEVICE,
+INTERVALO, IDADE_MAX, PAUSA_ENTRE_GRUPOS e ESTADO. Para pausar:
+`docker stop espelho` (o gowa segue conectado).
+
+Saúde: cada ciclo bom manda um ping ao Healthchecks.io; número deslogado do
+WhatsApp manda /fail (alerta na hora); qualquer outro erro não manda nada e o
+silêncio vira alerta depois da tolerância do check.
 """
 
 from __future__ import annotations
@@ -255,6 +260,39 @@ class Gowa:
         payload = json.dumps({"phone": group, "message": text}).encode()
         self._post("/send/message", payload, "application/json")
 
+    def session(self) -> tuple[bool, bool]:
+        """(conectado ao WhatsApp, número logado). Deslogado só volta com
+        pareamento novo; desconectado costuma ser queda passageira."""
+        req = urllib.request.Request(
+            self.base + "/app/status", headers={"X-Device-Id": self.device}
+        )
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            out = json.loads(resp.read() or b"{}")
+        if out.get("code") != "SUCCESS":
+            raise RuntimeError(
+                f"gowa /app/status: {out.get('code')} {out.get('message')}"
+            )
+        res = out.get("results") or {}
+        return bool(res.get("is_connected")), bool(res.get("is_logged_in"))
+
+
+class Healthcheck:
+    """Ping no Healthchecks.io. Sem URL não faz nada. A URL é segredo: nunca
+    vai para o log, nem em mensagem de erro."""
+
+    def __init__(self, url: str | None, opener=urllib.request.urlopen):
+        self.url = (url or "").strip().rstrip("/")
+        self.opener = opener
+
+    def ping(self, fail: bool = False) -> None:
+        if not self.url:
+            return
+        try:
+            with self.opener(self.url + ("/fail" if fail else ""), timeout=10):
+                pass
+        except Exception as e:  # noqa: BLE001 - ping falho não derruba o ciclo
+            log.warning("ping do Healthchecks falhou: %s", type(e).__name__)
+
 
 # --- ciclo -----------------------------------------------------------------
 
@@ -333,6 +371,20 @@ def prefer_ipv4() -> None:
     socket.getaddrinfo = ipv4_first
 
 
+def tick(gowa: Gowa, hc: Healthcheck, run_cycle) -> None:
+    """Um ciclo com saúde: confere a sessão, espelha e só então pinga."""
+    connected, logged_in = gowa.session()
+    if not logged_in:
+        log.warning("número deslogado do WhatsApp: parear de novo (README)")
+        hc.ping(fail=True)
+        return
+    if not connected:
+        log.warning("gowa sem conexão com o WhatsApp; tenta no próximo ciclo")
+        return
+    run_cycle()
+    hc.ping()
+
+
 def main() -> None:
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s"
@@ -352,23 +404,30 @@ def main() -> None:
         log.warning(
             "WHATSAPP_AMAZON_TAG fora do formato nome-20: links da Amazon sem troca"
         )
+    hc = Healthcheck(os.environ.get("WHATSAPP_HC_PING_URL"))
+    if not hc.url:
+        log.warning("WHATSAPP_HC_PING_URL vazia: sem aviso de saúde")
     log.info("espelho no ar: %d grupo(s), ciclo de %ds", len(groups), interval)
     prefer_ipv4()
+
+    def run_cycle() -> None:
+        page = http_get(PAGE.format(canal=canal)).decode("utf-8", "replace")
+        sent = cycle(
+            parse_page(page),
+            estado,
+            gowa,
+            groups,
+            max_age,
+            gap,
+            datetime.now(UTC),
+            amazon_tag,
+        )
+        # Uma linha por ciclo: sem ela, "nada novo" parecia travado
+        log.info("ciclo ok: %d enviado(s), último post %s", sent, estado.last_id())
+
     while True:
         try:
-            page = http_get(PAGE.format(canal=canal)).decode("utf-8", "replace")
-            sent = cycle(
-                parse_page(page),
-                estado,
-                gowa,
-                groups,
-                max_age,
-                gap,
-                datetime.now(UTC),
-                amazon_tag,
-            )
-            # Uma linha por ciclo: sem ela, "nada novo" parecia travado
-            log.info("ciclo ok: %d enviado(s), último post %s", sent, estado.last_id())
+            tick(gowa, hc, run_cycle)
         except Exception as e:  # noqa: BLE001 - um ciclo ruim não derruba o serviço
             log.warning("ciclo falhou: %s: %s", type(e).__name__, str(e)[:200])
         time.sleep(interval)

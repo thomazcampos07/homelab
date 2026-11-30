@@ -182,3 +182,81 @@ class RetagTest(unittest.TestCase):
             )
         self.assertIn("tag=nova-20", gowa.sent[0][2])
         self.assertNotIn("velha", gowa.sent[0][2])
+
+
+class SessionGowa:
+    def __init__(self, connected=True, logged_in=True):
+        self.state = (connected, logged_in)
+
+    def session(self):
+        return self.state
+
+
+class FakeHc:
+    def __init__(self):
+        self.pings: list[bool] = []
+
+    def ping(self, fail=False):
+        self.pings.append(fail)
+
+
+class TickTest(unittest.TestCase):
+    def setUp(self):
+        self.hc = FakeHc()
+        self.cycles = 0
+
+    def run_cycle(self):
+        self.cycles += 1
+
+    def test_ciclo_bom_pinga(self):
+        espelho.tick(SessionGowa(), self.hc, self.run_cycle)
+        self.assertEqual((self.cycles, self.hc.pings), (1, [False]))
+
+    def test_numero_deslogado_manda_fail_e_nao_espelha(self):
+        espelho.tick(
+            SessionGowa(connected=False, logged_in=False), self.hc, self.run_cycle
+        )
+        self.assertEqual((self.cycles, self.hc.pings), (0, [True]))
+
+    def test_sem_conexao_fica_em_silencio(self):
+        espelho.tick(SessionGowa(connected=False), self.hc, self.run_cycle)
+        self.assertEqual((self.cycles, self.hc.pings), (0, []))
+
+    def test_ciclo_com_erro_nao_pinga(self):
+        def boom():
+            raise RuntimeError("telegram fora")
+
+        with self.assertRaises(RuntimeError):
+            espelho.tick(SessionGowa(), self.hc, boom)
+        self.assertEqual(self.hc.pings, [])
+
+
+class HealthcheckTest(unittest.TestCase):
+    URL = "https://hc.example/abc"
+
+    def test_sem_url_nao_faz_nada(self):
+        def opener(*a, **k):
+            raise AssertionError("não devia chamar")
+
+        espelho.Healthcheck("", opener=opener).ping()
+        espelho.Healthcheck(None, opener=opener).ping(fail=True)
+
+    def test_sucesso_e_fail(self):
+        urls = []
+
+        def opener(url, timeout):
+            urls.append(url)
+            return io.BytesIO(b"OK")
+
+        hc = espelho.Healthcheck(self.URL + "/\n", opener=opener)
+        hc.ping()
+        hc.ping(fail=True)
+        self.assertEqual(urls, [self.URL, self.URL + "/fail"])
+
+    def test_erro_no_ping_nao_derruba_e_nao_loga_a_url(self):
+        def opener(url, timeout):
+            raise OSError(f"falhou {url}")
+
+        with self.assertLogs("espelho", "WARNING") as logs:
+            espelho.Healthcheck(self.URL, opener=opener).ping()
+        self.assertNotIn("hc.example", "".join(logs.output))

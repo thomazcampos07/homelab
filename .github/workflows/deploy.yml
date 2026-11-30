@@ -71,6 +71,7 @@ jobs:
           WHATSAPP_CANAL: ${{ secrets.WHATSAPP_CANAL }}
           WHATSAPP_GRUPOS: ${{ secrets.WHATSAPP_GRUPOS }}
           WHATSAPP_AMAZON_TAG: ${{ secrets.WHATSAPP_AMAZON_TAG }}
+          WHATSAPP_HC_PING_URL: ${{ secrets.WHATSAPP_HC_PING_URL }}
           PIHOLE_CLIENTS_LIST: ${{ secrets.PIHOLE_CLIENTS_LIST }}
         run: |
           bundle="$RUNNER_TEMP/bundle"
