@@ -25,6 +25,7 @@ import json
 import logging
 import os
 import re
+import socket
 import time
 import urllib.request
 import uuid
@@ -303,6 +304,18 @@ def cycle(
     return sent
 
 
+def prefer_ipv4() -> None:
+    """O Pi resolve o IPv6 do Telegram mas não tem rota para ele: cada
+    download esperava ~20 s pelo IPv6 antes do IPv4. IPv4 primeiro, IPv6
+    continua como reserva."""
+    original = socket.getaddrinfo
+
+    def ipv4_first(*args, **kwargs):
+        return sorted(original(*args, **kwargs), key=lambda r: r[0] != socket.AF_INET)
+
+    socket.getaddrinfo = ipv4_first
+
+
 def main() -> None:
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s"
@@ -318,10 +331,11 @@ def main() -> None:
     gap = float(os.environ.get("PAUSA_ENTRE_GRUPOS", "20"))
     estado = Estado(Path(os.environ.get("ESTADO", "/data/estado.json")))
     log.info("espelho no ar: %d grupo(s), ciclo de %ds", len(groups), interval)
+    prefer_ipv4()
     while True:
         try:
             page = http_get(PAGE.format(canal=canal)).decode("utf-8", "replace")
-            cycle(
+            sent = cycle(
                 parse_page(page),
                 estado,
                 gowa,
@@ -330,6 +344,8 @@ def main() -> None:
                 gap,
                 datetime.now(UTC),
             )
+            # Uma linha por ciclo: sem ela, "nada novo" parecia travado
+            log.info("ciclo ok: %d enviado(s), último post %s", sent, estado.last_id())
         except Exception as e:  # um ciclo ruim não derruba o serviço
             log.warning("ciclo falhou: %s: %s", type(e).__name__, str(e)[:200])
         time.sleep(interval)
