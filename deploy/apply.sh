@@ -55,7 +55,9 @@ same_mode() { [[ "$(stat -c %a "$1")" == "$(stat -c %a "$2")" ]]; }
 # Nomes das chaves cujo valor difere entre dois .env (sem imprimir valores)
 env_key_diff() {
   local a=$1 b=$2 k
-  { cut -d= -f1 "$a" 2>/dev/null; cut -d= -f1 "$b" 2>/dev/null; } | sort -u | while read -r k; do
+  # Servico novo ainda nao tem .env no Pi: arquivo ausente conta como vazio
+  # (com pipefail, o cut falhando derrubava o deploy sem mensagem)
+  { cut -d= -f1 "$a" 2>/dev/null || true; cut -d= -f1 "$b" 2>/dev/null || true; } | sort -u | while read -r k; do
     [[ -z "$k" ]] && continue
     if [[ "$(grep -m1 "^$k=" "$a" 2>/dev/null)" != "$(grep -m1 "^$k=" "$b" 2>/dev/null)" ]]; then
       echo "$k"
@@ -158,6 +160,7 @@ install_files() {
   local svc=$1 dst=$DOCKER/$1 f
   # -p mantem 644/755 apesar do umask 077; --no-overwrite-dir nao mexe nas
   # pastas que ja existem no Pi
+  mkdir -p "$dst"  # servico novo
   tar -C "$B/repo/$svc" -cf - . | tar -C "$dst" -xpf - --no-same-owner --no-overwrite-dir
   for f in ${REMOVED_FILES[$svc]}; do rm -f "$dst/$f"; done
   install -m 600 "$B/env/$svc.env" "$dst/.env"

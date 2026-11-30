@@ -144,6 +144,24 @@ check "rc 0" "[[ $rc == 0 ]]"
 check "wireguard recriado" "grep -q 'wireguard up -d --remove-orphans --force-recreate' /tmp/docker.log"
 check "custom-init 755" "[[ \$(stat -c %a $D/wireguard/custom-init/10-restringe-peer-github.sh) == 755 ]]"
 
+echo "== 6d. servico novo: sem pasta e sem .env no Pi"
+mkbundle /tmp/b6d
+cp /tmp/b6c/repo/pihole/unbound/unbound.conf /tmp/b6d/repo/pihole/unbound/unbound.conf
+rm /tmp/b6d/repo/pihole/setup-host.sh
+cp /tmp/b6c/repo/wireguard/custom-init/10-restringe-peer-github.sh /tmp/b6d/repo/wireguard/custom-init/
+cp /tmp/b2/env/pihole.env /tmp/b6d/env/pihole.env
+cp /tmp/b6/env/clients.list /tmp/b6d/env/clients.list
+cp -r /src/whatsapp /tmp/b6d/repo/
+rm -rf $D/whatsapp
+: >/tmp/docker.log
+out=$(send /tmp/b6d receive 6-4); rc=$?
+echo "$out" | sed 's/^/    /'
+check "rc 0" "[[ $rc == 0 ]]"
+check "whatsapp ok" "grep -q 'whatsapp: ok' <<<\"\$out\""
+check "compose instalado" "[[ -f $D/whatsapp/docker-compose.yml ]]"
+check ".env novo e 600" "[[ \$(stat -c %a $D/whatsapp/.env) == 600 ]]"
+check "sem valor no log" "! grep -q 'dummy-WHATSAPP' <<<\"\$out\""
+
 echo "== 7. entradas invalidas"
 check "run id invalido" "! SSH_ORIGINAL_COMMAND='status ../x' homelab-deploy 2>/dev/null"
 check "verbo invalido" "! SSH_ORIGINAL_COMMAND='bash 1-1' homelab-deploy 2>/dev/null"
