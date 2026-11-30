@@ -27,6 +27,8 @@ mensagem para pessoas).
 - Primeira execução: só marca o último post como visto (`data/estado.json`);
   o passado não sai.
 - Post com mais de 2 h (`IDADE_MAX`) não sai: preço velho.
+- Post com link de convite do WhatsApp (`chat.whatsapp.com/`) não sai: é o
+  canal divulgando o grupo, e não faz sentido dentro dele.
 - Erro de envio: o post fica para o próximo ciclo (o estado não avança).
 - Com mais de um grupo, 20 s entre um grupo e outro (`PAUSA_ENTRE_GRUPOS`).
 

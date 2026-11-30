@@ -133,6 +133,20 @@ class CycleTest(unittest.TestCase):
         self.assertEqual(gowa.sent, [])
         self.assertEqual(self.estado.last_id(), 101)
 
+    def test_post_que_divulga_o_whatsapp_nao_sai_no_grupo(self):
+        post = espelho.Post(
+            id=102,
+            text='📲 Também no WhatsApp: <a href="https://chat.whatsapp.com/AbC">'
+            "https://chat.whatsapp.com/AbC</a>",
+            date=NOW,
+        )
+        self.posts.append(post)
+        self.estado.save(101)
+        gowa = FakeGowa()
+        self.assertEqual(self.run_cycle(gowa), 0)
+        self.assertEqual(gowa.sent, [])
+        self.assertEqual(self.estado.last_id(), 102)
+
     def test_erro_no_envio_nao_avanca(self):
         self.estado.save(99)
         with self.assertRaises(RuntimeError):
