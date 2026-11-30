@@ -2,3 +2,4 @@
 storages/
 data/
 .env
+__pycache__/
