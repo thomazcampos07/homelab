@@ -32,6 +32,7 @@ import os
 import re
 import socket
 import time
+import urllib.parse
 import urllib.request
 import uuid
 from dataclasses import dataclass
@@ -253,15 +254,27 @@ class Gowa:
             raise RuntimeError(f"gowa {path}: {out.get('code')} {out.get('message')}")
         return out
 
-    def send_image(self, group: str, caption: str, image: bytes) -> None:
+    @staticmethod
+    def _message_id(out: dict) -> str | None:
+        return (out.get("results") or {}).get("message_id")
+
+    def send_image(self, group: str, caption: str, image: bytes) -> str | None:
         body, ctype = multipart(
             {"phone": group, "caption": caption}, {"image": ("foto.jpg", image)}
         )
-        self._post("/send/image", body, ctype)
+        return self._message_id(self._post("/send/image", body, ctype))
 
-    def send_text(self, group: str, text: str) -> None:
+    def send_text(self, group: str, text: str) -> str | None:
         payload = json.dumps({"phone": group, "message": text}).encode()
-        self._post("/send/message", payload, "application/json")
+        return self._message_id(
+            self._post("/send/message", payload, "application/json")
+        )
+
+    def revoke(self, group: str, message_id: str) -> None:
+        """Apaga a mensagem para todos no grupo."""
+        payload = json.dumps({"phone": group}).encode()
+        path = "/message/" + urllib.parse.quote(message_id, safe="") + "/revoke"
+        self._post(path, payload, "application/json")
 
     def session(self) -> tuple[bool, bool]:
         """(conectado ao WhatsApp, número logado). Deslogado só volta com
@@ -300,22 +313,100 @@ class Healthcheck:
 # --- ciclo -----------------------------------------------------------------
 
 
+# Quantos posts espelhados ficam no estado para poder apagar no WhatsApp.
+# A página pública mostra uns 20; o WhatsApp só apaga para todos por ~2 dias.
+MAX_ENVIADOS = 60
+# Ciclos seguidos sem o post na página antes de apagar no WhatsApp: uma
+# leitura ruim da página não apaga nada.
+CICLOS_PARA_APAGAR = 2
+
+
 class Estado:
-    """Último post espelhado, num arquivo do volume (sobrevive a reinício)."""
+    """Último post espelhado e, por post, as mensagens enviadas a cada grupo,
+    num arquivo do volume (sobrevive a reinício)."""
 
     def __init__(self, path: Path):
         self.path = path
 
+    def _load(self) -> dict:
+        try:
+            data = json.loads(self.path.read_text())
+        except (FileNotFoundError, ValueError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def _write(self, data: dict) -> None:
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data))
+        tmp.replace(self.path)
+
     def last_id(self) -> int | None:
         try:
-            return int(json.loads(self.path.read_text())["last_id"])
-        except (FileNotFoundError, KeyError, ValueError):
+            return int(self._load()["last_id"])
+        except (KeyError, TypeError, ValueError):
             return None
 
     def save(self, last_id: int) -> None:
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"last_id": last_id}))
-        tmp.replace(self.path)
+        data = self._load()
+        data["last_id"] = last_id
+        self._write(data)
+
+    def enviados(self) -> dict[int, dict[str, str]]:
+        return {int(k): v for k, v in self._load().get("enviados", {}).items()}
+
+    def sumidos(self) -> dict[int, int]:
+        return {int(k): v for k, v in self._load().get("sumidos", {}).items()}
+
+    def record(self, post_id: int, messages: dict[str, str]) -> None:
+        data = self._load()
+        env = data.setdefault("enviados", {})
+        env[str(post_id)] = messages
+        for k in sorted(env, key=int)[:-MAX_ENVIADOS]:
+            del env[k]
+        data["last_id"] = post_id
+        self._write(data)
+
+    def save_deletions(
+        self, enviados: dict[int, dict[str, str]], sumidos: dict[int, int]
+    ) -> None:
+        data = self._load()
+        data["enviados"] = {str(k): v for k, v in enviados.items()}
+        data["sumidos"] = {str(k): v for k, v in sumidos.items()}
+        self._write(data)
+
+
+def sync_deletions(posts: list[Post], estado: Estado, gowa: Gowa) -> int:
+    """Apaga no WhatsApp o post espelhado que sumiu da página do canal (apagado
+    no Telegram). Só olha posts dentro da faixa da página (do mais antigo dela
+    para cima): abaixo disso, sumir é só ter saído da página. Devolve quantos
+    posts foram apagados."""
+    if not posts:
+        return 0
+    on_page = {p.id for p in posts}
+    lowest = min(on_page)
+    enviados, sumidos = estado.enviados(), estado.sumidos()
+    apagados = 0
+    for post_id in sorted(enviados):
+        if post_id < lowest or post_id in on_page:
+            sumidos.pop(post_id, None)
+            continue
+        sumidos[post_id] = sumidos.get(post_id, 0) + 1
+        if sumidos[post_id] < CICLOS_PARA_APAGAR:
+            log.info("post %d sumiu da página; confere no próximo ciclo", post_id)
+            continue
+        for group, message_id in enviados[post_id].items():
+            try:
+                gowa.revoke(group, message_id)
+            except Exception as e:  # noqa: BLE001 - passou a janela de apagar, segue
+                log.warning(
+                    "post %d não apagado no WhatsApp: %s", post_id, str(e)[:150]
+                )
+        del enviados[post_id]
+        sumidos.pop(post_id, None)
+        apagados += 1
+        log.info("post %d apagado no Telegram: apagado no WhatsApp", post_id)
+    estado.save_deletions(enviados, sumidos)
+    return apagados
 
 
 def cycle(
@@ -353,14 +444,18 @@ def cycle(
             continue
         caption = to_whatsapp(retag(post.text, amazon_tag))
         image = square_photo(fetch(post.photo)) if post.photo else None
+        messages: dict[str, str] = {}
         for i, group in enumerate(groups):
             if i:
                 sleep(gap)
+            message_id = None
             if image is not None:
-                gowa.send_image(group, caption, image)
+                message_id = gowa.send_image(group, caption, image)
             elif caption:
-                gowa.send_text(group, caption)
-        estado.save(post.id)
+                message_id = gowa.send_text(group, caption)
+            if message_id:
+                messages[group] = message_id
+        estado.record(post.id, messages)
         sent += 1
         log.info("post %d espelhado em %d grupo(s)", post.id, len(groups))
     return sent
@@ -434,8 +529,9 @@ def main() -> None:
 
     def run_cycle() -> None:
         page = http_get(PAGE.format(canal=canal)).decode("utf-8", "replace")
+        posts = parse_page(page)
         sent = cycle(
-            parse_page(page),
+            posts,
             estado,
             gowa,
             groups,
@@ -444,6 +540,7 @@ def main() -> None:
             datetime.now(UTC),
             amazon_tag,
         )
+        sync_deletions(posts, estado, gowa)
         # Uma linha por ciclo: sem ela, "nada novo" parecia travado
         log.info("ciclo ok: %d enviado(s), último post %s", sent, estado.last_id())
 

@@ -294,3 +294,101 @@ class HealthcheckTest(unittest.TestCase):
         with self.assertLogs("espelho", "WARNING") as logs:
             espelho.Healthcheck(self.URL, opener=opener).ping()
         self.assertNotIn("hc.example", "".join(logs.output))
+
+
+class FakeGowaIds(FakeGowa):
+    """Devolve um id por mensagem e registra o que foi apagado."""
+
+    def __init__(self, revoke_fail=False):
+        super().__init__()
+        self.revoked: list[tuple] = []
+        self.revoke_fail = revoke_fail
+
+    def send_image(self, group, caption, image):
+        super().send_image(group, caption, image)
+        return f"msg-{len(self.sent)}"
+
+    def send_text(self, group, text):
+        super().send_text(group, text)
+        return f"msg-{len(self.sent)}"
+
+    def revoke(self, group, message_id):
+        if self.revoke_fail:
+            raise RuntimeError("janela de apagar passou")
+        self.revoked.append((group, message_id))
+
+
+def post(pid):
+    return espelho.Post(id=pid, text=f"<b>post {pid}</b>", photo=None, date=NOW)
+
+
+class ApagaTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.estado = espelho.Estado(Path(self.tmp.name) / "estado.json")
+        self.estado.save(99)
+        self.gowa = FakeGowaIds()
+        page = [post(100), post(101), post(102)]
+        espelho.cycle(
+            page, self.estado, self.gowa, ["g1@g.us", "g2@g.us"], 7200, 0, NOW
+        )
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def sync(self, ids):
+        return espelho.sync_deletions([post(i) for i in ids], self.estado, self.gowa)
+
+    def test_guarda_os_ids_enviados_por_grupo(self):
+        self.assertEqual(
+            self.estado.enviados()[101], {"g1@g.us": "msg-3", "g2@g.us": "msg-4"}
+        )
+        self.assertEqual(self.estado.last_id(), 102)
+
+    def test_apaga_so_no_segundo_ciclo_sem_o_post(self):
+        self.assertEqual(self.sync([100, 102, 103]), 0)  # 101 sumiu: espera
+        self.assertEqual(self.gowa.revoked, [])
+        self.assertEqual(self.sync([100, 102, 103]), 1)
+        self.assertEqual(
+            self.gowa.revoked, [("g1@g.us", "msg-3"), ("g2@g.us", "msg-4")]
+        )
+        self.assertNotIn(101, self.estado.enviados())
+
+    def test_leitura_ruim_de_um_ciclo_nao_apaga(self):
+        self.sync([100, 102])
+        self.sync([100, 101, 102])  # voltou: zera a conta
+        self.sync([100, 102])
+        self.assertEqual(self.gowa.revoked, [])
+
+    def test_post_que_saiu_da_pagina_por_baixo_nao_apaga(self):
+        for _ in range(3):
+            self.sync([102, 103, 104])  # 100 e 101 ficaram abaixo da página
+        self.assertEqual(self.gowa.revoked, [])
+        self.assertIn(100, self.estado.enviados())
+
+    def test_pagina_vazia_nao_mexe(self):
+        for _ in range(3):
+            self.assertEqual(self.sync([]), 0)
+        self.assertEqual(self.gowa.revoked, [])
+
+    def test_erro_ao_apagar_nao_trava(self):
+        self.gowa.revoke_fail = True
+        self.sync([100, 102])
+        self.assertEqual(self.sync([100, 102]), 1)
+        self.assertNotIn(101, self.estado.enviados())
+
+    def test_estado_antigo_so_com_last_id(self):
+        path = Path(self.tmp.name) / "antigo.json"
+        path.write_text('{"last_id": 1836}')
+        antigo = espelho.Estado(path)
+        self.assertEqual(antigo.last_id(), 1836)
+        self.assertEqual(antigo.enviados(), {})
+        antigo.record(1837, {"g@g.us": "x"})
+        self.assertEqual(antigo.last_id(), 1837)
+
+    def test_guarda_no_maximo_os_ultimos(self):
+        for pid in range(200, 200 + espelho.MAX_ENVIADOS + 5):
+            self.estado.record(pid, {"g@g.us": str(pid)})
+        ids = sorted(self.estado.enviados())
+        self.assertEqual(len(ids), espelho.MAX_ENVIADOS)
+        self.assertEqual(ids[-1], 200 + espelho.MAX_ENVIADOS + 4)
