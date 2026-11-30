@@ -30,6 +30,17 @@ mensagem para pessoas).
 - Erro de envio: o post fica para o próximo ciclo (o estado não avança).
 - Com mais de um grupo, 20 s entre um grupo e outro (`PAUSA_ENTRE_GRUPOS`).
 
+## Saúde (Healthchecks.io)
+
+Antes de cada ciclo o espelho pergunta ao `gowa` (`/app/status`) se o número
+segue conectado.
+
+- Ciclo bom (página lida, envios ok, número conectado): ping de sucesso.
+- Número deslogado: `/fail`, alerta na hora. Conectar de novo pelo roteiro
+  de Operação abaixo.
+- Qualquer outro erro (Telegram fora, envio falhando, container parado):
+  nada é enviado e o silêncio vira alerta depois de 15 min de tolerância.
+
 ## Variáveis (`.env`, montado pelo deploy)
 
 | Chave | Secret no GitHub | O que é |
@@ -37,6 +48,7 @@ mensagem para pessoas).
 | `WHATSAPP_CANAL` | `WHATSAPP_CANAL` | Nome do canal do Telegram (o que vem depois de `t.me/`) |
 | `WHATSAPP_GRUPOS` | `WHATSAPP_GRUPOS` | IDs dos grupos (`<número>@g.us`), separados por vírgula, sem espaço |
 | `WHATSAPP_AMAZON_TAG` | `WHATSAPP_AMAZON_TAG` | Tag de afiliado da Amazon só do WhatsApp (`nome-20`), trocada no `tag=` dos links da Amazon para medir as vendas separadas. Fora do formato, o link sai igual ao do canal |
+| `WHATSAPP_HC_PING_URL` | `WHATSAPP_HC_PING_URL` | URL de ping do check `raspberry-pi-whatsapp` no Healthchecks.io (período 5 min, tolerância 15 min). Vazia, o espelho roda sem aviso de saúde |
 
 O ID do grupo sai da API do `gowa`, no Pi:
 `curl -s -H "X-Device-Id: precocaiu" http://127.0.0.1:3010/user/my/groups`.
