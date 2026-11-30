@@ -1,0 +1,339 @@
+"""Espelho de um canal público do Telegram em grupos do WhatsApp.
+
+A cada INTERVALO segundos lê a página pública do canal (t.me/s/<canal>, sem
+login), pega os posts novos e manda cada um, com a mesma foto e o mesmo
+texto, aos grupos do WhatsApp pela API do gowa (go-whatsapp-web-multidevice,
+no mesmo compose). Só muda o necessário para o WhatsApp:
+
+- a marcação: <b> vira *negrito*, <s> vira ~riscado~, <i> vira _itálico_;
+- a foto: muito alta ou muito larga ganha borda branca até ficar quadrada
+  (no WhatsApp ela aparecia espremida no balão).
+
+Na primeira execução só marca o último post como visto: o passado não sai.
+Post mais velho que IDADE_MAX não sai (preço velho, Pi que ficou fora do ar).
+
+Variáveis (ver README): WHATSAPP_CANAL, WHATSAPP_GRUPOS (JIDs separados por
+vírgula), GOWA_URL, GOWA_DEVICE, INTERVALO, IDADE_MAX, PAUSA_ENTRE_GRUPOS e
+ESTADO. Para pausar: `docker stop espelho` (o gowa segue conectado).
+"""
+
+from __future__ import annotations
+
+import html
+import io
+import json
+import logging
+import os
+import re
+import time
+import urllib.request
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from html.parser import HTMLParser
+from pathlib import Path
+
+from PIL import Image
+
+log = logging.getLogger("espelho")
+
+PAGE = "https://t.me/s/{canal}"
+USER_AGENT = "Mozilla/5.0 (X11; Linux aarch64) espelho/1.0"
+URL_IN_STYLE = re.compile(r"url\('([^']+)'\)")
+ALLOWED = {"b", "strong", "i", "em", "u", "s", "del", "code", "pre", "a"}
+# Proporção (largura / altura) que o WhatsApp mostra sem espremer.
+MIN_RATIO, MAX_RATIO = 0.8, 1.25
+
+
+# --- leitura do canal (adaptado do relay.py do ofertas-telegram) -----------
+
+
+@dataclass
+class Post:
+    id: int
+    text: str = ""  # HTML do Telegram
+    photo: str | None = None
+    date: datetime | None = None
+
+
+class _PageParser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.posts: list[Post] = []
+        self.cur: Post | None = None
+        self.parts: list[str] = []
+        self.depth = 0
+        self.stack: list[str | None] = []
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        cls = (a.get("class") or "").split()
+        if tag == "div" and "js-widget_message" in cls and a.get("data-post"):
+            self._close()
+            post_id = a["data-post"].rsplit("/", 1)[-1]
+            if post_id.isdigit():
+                self.cur = Post(int(post_id))
+            return
+        if self.cur is None:
+            return
+        if self.depth:
+            self._inside_text(tag, a, cls)
+            return
+        if tag == "div" and "js-message_text" in cls and not self.parts:
+            self.depth = 1
+        elif tag == "a" and "tgme_widget_message_photo_wrap" in cls:
+            m = URL_IN_STYLE.search(a.get("style") or "")
+            if m and not self.cur.photo:
+                self.cur.photo = m.group(1)
+        elif tag == "time" and a.get("datetime") and not self.cur.date:
+            try:
+                self.cur.date = datetime.fromisoformat(a["datetime"])
+            except ValueError:
+                pass
+
+    def _inside_text(self, tag, a, cls):
+        if tag == "div":
+            self.depth += 1
+        elif tag == "br":
+            self.parts.append("\n")
+        elif tag == "a" and a.get("href", "").startswith("http"):
+            self.parts.append(f'<a href="{html.escape(a["href"])}">')
+            self.stack.append("a")
+        elif tag in ALLOWED and tag != "a" and "emoji" not in cls:
+            self.parts.append(f"<{tag}>")
+            self.stack.append(tag)
+        elif tag != "img":
+            self.stack.append(None)
+
+    def handle_endtag(self, tag):
+        if not self.depth:
+            return
+        if tag == "div":
+            self.depth -= 1
+            if self.depth == 0 and self.cur is not None:
+                self.cur.text = "".join(self.parts).strip()
+            return
+        if tag in ("br", "img") or not self.stack:
+            return
+        closed = self.stack.pop()
+        if closed:
+            self.parts.append(f"</{closed}>")
+
+    def handle_data(self, data):
+        if self.depth:
+            self.parts.append(html.escape(data, quote=False))
+
+    def _close(self):
+        if self.cur is not None:
+            self.posts.append(self.cur)
+        self.cur, self.parts, self.depth, self.stack = None, [], 0, []
+
+    def close(self):
+        super().close()
+        self._close()
+
+
+def parse_page(page: str) -> list[Post]:
+    p = _PageParser()
+    p.feed(page)
+    p.close()
+    return p.posts
+
+
+# --- conversão para o WhatsApp -------------------------------------------
+
+TAGS = [
+    (r"</?(b|strong)>", "*"),
+    (r"</?(i|em)>", "_"),
+    (r"</?(s|del)>", "~"),
+    (r"</?(code|pre)>", "```"),
+]
+
+
+def to_whatsapp(text: str) -> str:
+    """HTML do Telegram -> texto do WhatsApp, com a mesma redação."""
+
+    def link(m: re.Match) -> str:
+        url, label = html.unescape(m.group(1)), m.group(2)
+        plain = html.unescape(re.sub(r"<[^>]+>", "", label)).strip()
+        return url if plain == url else f"{label} {url}"
+
+    text = re.sub(r'<a href="([^"]+)">(.*?)</a>', link, text, flags=re.S)
+    for pat, rep in TAGS:
+        text = re.sub(pat, rep, text)
+    text = re.sub(r"<[^>]+>", "", text)
+    text = html.unescape(text)
+    # A página pública põe cada emoji num <b>: "*🔥*" vira "🔥".
+    text = re.sub(r"\*([^\w\s*]+)\*", r"\1", text)
+    return text.strip()
+
+
+def square_photo(data: bytes) -> bytes:
+    """Foto fora de MIN_RATIO..MAX_RATIO ganha borda branca até ficar
+    quadrada; as outras voltam como vieram."""
+    with Image.open(io.BytesIO(data)) as im:
+        w, h = im.size
+        if h and MIN_RATIO <= w / h <= MAX_RATIO:
+            return data
+        side = max(w, h)
+        canvas = Image.new("RGB", (side, side), "white")
+        rgb = im.convert("RGBA")
+        canvas.paste(rgb, ((side - w) // 2, (side - h) // 2), rgb)
+        out = io.BytesIO()
+        canvas.save(out, "JPEG", quality=90)
+        return out.getvalue()
+
+
+# --- HTTP ------------------------------------------------------------------
+
+
+def http_get(url: str, timeout: float = 20) -> bytes:
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read()
+
+
+def multipart(fields: dict[str, str], files: dict[str, tuple[str, bytes]]):
+    boundary = uuid.uuid4().hex
+    body = io.BytesIO()
+    for name, value in fields.items():
+        body.write(f"--{boundary}\r\n".encode())
+        body.write(f'Content-Disposition: form-data; name="{name}"\r\n\r\n'.encode())
+        body.write(value.encode() + b"\r\n")
+    for name, (filename, data) in files.items():
+        body.write(f"--{boundary}\r\n".encode())
+        body.write(
+            f'Content-Disposition: form-data; name="{name}"; filename="{filename}"\r\n'
+            "Content-Type: image/jpeg\r\n\r\n".encode()
+        )
+        body.write(data + b"\r\n")
+    body.write(f"--{boundary}--\r\n".encode())
+    return body.getvalue(), f"multipart/form-data; boundary={boundary}"
+
+
+class Gowa:
+    def __init__(self, base: str, device: str):
+        self.base, self.device = base.rstrip("/"), device
+
+    def _post(self, path: str, body: bytes, ctype: str) -> dict:
+        req = urllib.request.Request(
+            self.base + path,
+            data=body,
+            method="POST",
+            headers={"Content-Type": ctype, "X-Device-Id": self.device},
+        )
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            out = json.loads(resp.read() or b"{}")
+        if out.get("code") != "SUCCESS":
+            raise RuntimeError(f"gowa {path}: {out.get('code')} {out.get('message')}")
+        return out
+
+    def send_image(self, group: str, caption: str, image: bytes) -> None:
+        body, ctype = multipart(
+            {"phone": group, "caption": caption}, {"image": ("foto.jpg", image)}
+        )
+        self._post("/send/image", body, ctype)
+
+    def send_text(self, group: str, text: str) -> None:
+        payload = json.dumps({"phone": group, "message": text}).encode()
+        self._post("/send/message", payload, "application/json")
+
+
+# --- ciclo -----------------------------------------------------------------
+
+
+class Estado:
+    """Último post espelhado, num arquivo do volume (sobrevive a reinício)."""
+
+    def __init__(self, path: Path):
+        self.path = path
+
+    def last_id(self) -> int | None:
+        try:
+            return int(json.loads(self.path.read_text())["last_id"])
+        except (FileNotFoundError, KeyError, ValueError):
+            return None
+
+    def save(self, last_id: int) -> None:
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"last_id": last_id}))
+        tmp.replace(self.path)
+
+
+def cycle(
+    posts: list[Post],
+    estado: Estado,
+    gowa: Gowa,
+    groups: list[str],
+    max_age: float,
+    gap: float,
+    now: datetime,
+    fetch=http_get,
+    sleep=time.sleep,
+) -> int:
+    """Espelha os posts novos; devolve quantos saíram. Para no primeiro erro
+    de envio (o post fica para o próximo ciclo)."""
+    if not posts:
+        return 0
+    last = estado.last_id()
+    newest = max(p.id for p in posts)
+    if last is None:
+        estado.save(newest)
+        log.info("primeira execução: marcado o post %d, nada enviado", newest)
+        return 0
+    sent = 0
+    for post in sorted((p for p in posts if p.id > last), key=lambda p: p.id):
+        age = (now - post.date).total_seconds() if post.date else 0
+        if age > max_age:
+            log.info("post %d com %d min, pulado", post.id, age // 60)
+            estado.save(post.id)
+            continue
+        caption = to_whatsapp(post.text)
+        image = square_photo(fetch(post.photo)) if post.photo else None
+        for i, group in enumerate(groups):
+            if i:
+                sleep(gap)
+            if image is not None:
+                gowa.send_image(group, caption, image)
+            elif caption:
+                gowa.send_text(group, caption)
+        estado.save(post.id)
+        sent += 1
+        log.info("post %d espelhado em %d grupo(s)", post.id, len(groups))
+    return sent
+
+
+def main() -> None:
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s"
+    )
+    canal = os.environ["WHATSAPP_CANAL"]
+    groups = [g.strip() for g in os.environ["WHATSAPP_GRUPOS"].split(",") if g.strip()]
+    gowa = Gowa(
+        os.environ.get("GOWA_URL", "http://127.0.0.1:3010"),
+        os.environ.get("GOWA_DEVICE", "precocaiu"),
+    )
+    interval = float(os.environ.get("INTERVALO", "300"))
+    max_age = float(os.environ.get("IDADE_MAX", "7200"))
+    gap = float(os.environ.get("PAUSA_ENTRE_GRUPOS", "20"))
+    estado = Estado(Path(os.environ.get("ESTADO", "/data/estado.json")))
+    log.info("espelho no ar: %d grupo(s), ciclo de %ds", len(groups), interval)
+    while True:
+        try:
+            page = http_get(PAGE.format(canal=canal)).decode("utf-8", "replace")
+            cycle(
+                parse_page(page),
+                estado,
+                gowa,
+                groups,
+                max_age,
+                gap,
+                datetime.now(UTC),
+            )
+        except Exception as e:  # um ciclo ruim não derruba o serviço
+            log.warning("ciclo falhou: %s: %s", type(e).__name__, str(e)[:200])
+        time.sleep(interval)
+
+
+if __name__ == "__main__":
+    main()

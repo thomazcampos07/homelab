@@ -36,3 +36,13 @@ regex = '''GOCSPX-[A-Za-z0-9_-]{20,}'''
 id = "healthchecks-ping-url"
 description = "URL de ping do Healthchecks.io (quem tiver, silencia ou dispara o alerta)"
 regex = '''(?i)hc-ping\.com/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'''
+
+[[rules]]
+id = "whatsapp-jid"
+description = "ID de grupo ou numero do WhatsApp (ficam nos secrets WHATSAPP_GRUPOS e no celular)"
+regex = '''\b\d{10,}(?:-\d+)?@(?:g\.us|s\.whatsapp\.net|lid)\b'''
+
+[[rules]]
+id = "telefone-brasileiro"
+description = "Telefone celular brasileiro com DDI ou DDD (o numero do chip nao vai para o repo)"
+regex = '''(?:\+?55\s?)?\(?\b[1-9]{2}\)?\s?9\d{4}[-\s]?\d{4}\b'''

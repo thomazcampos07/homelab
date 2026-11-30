@@ -1,0 +1,62 @@
+# whatsapp
+
+Espelha um canal público do Telegram em grupos do WhatsApp: cada post novo
+do canal sai nos grupos com a mesma foto e o mesmo texto.
+
+| Container | O que faz | Memória |
+|---|---|---|
+| `gowa` | Cliente do WhatsApp ([go-whatsapp-web-multidevice](https://github.com/aldinokemal/go-whatsapp-web-multidevice), sobre o whatsmeow) com API HTTP em `127.0.0.1:3010`. O número fica conectado como "aparelho conectado" | ~20–35 MB (limite 150 MB) |
+| `espelho` | A cada 5 min lê `t.me/s/<canal>` e manda os posts novos aos grupos pela API do `gowa` (`espelho/espelho.py`) | limite 120 MB |
+
+**Biblioteca não oficial.** Os termos do WhatsApp proíbem clientes
+automatizados: o número pode ser banido. Por isso o número é um chip só para
+isso, nunca um número pessoal, e o serviço só posta em grupos (nunca manda
+mensagem para pessoas).
+
+## O que o espelho muda no post
+
+- Marcação: `<b>` vira `*negrito*`, `<s>` vira `~riscado~`, `<i>` vira
+  `_itálico_`. O texto é o mesmo.
+- Foto muito alta ou muito larga (fora de 4:5 a 5:4) ganha borda branca até
+  ficar quadrada; no WhatsApp ela aparecia espremida.
+- A foto é enviada como arquivo, nunca por URL: o `gowa` v9.11.0 falha com
+  "file name too long" nas URLs do CDN do Telegram.
+
+## Regras
+
+- Primeira execução: só marca o último post como visto (`data/estado.json`);
+  o passado não sai.
+- Post com mais de 2 h (`IDADE_MAX`) não sai: preço velho.
+- Erro de envio: o post fica para o próximo ciclo (o estado não avança).
+- Com mais de um grupo, 20 s entre um grupo e outro (`PAUSA_ENTRE_GRUPOS`).
+
+## Variáveis (`.env`, montado pelo deploy)
+
+| Chave | Secret no GitHub | O que é |
+|---|---|---|
+| `WHATSAPP_CANAL` | `WHATSAPP_CANAL` | Nome do canal do Telegram (o que vem depois de `t.me/`) |
+| `WHATSAPP_GRUPOS` | `WHATSAPP_GRUPOS` | IDs dos grupos (`<número>@g.us`), separados por vírgula, sem espaço |
+
+O ID do grupo sai da API do `gowa`, no Pi:
+`curl -s -H "X-Device-Id: precocaiu" http://127.0.0.1:3010/user/my/groups`.
+
+## Operação
+
+- **Pausar:** `docker stop espelho` (o número segue conectado). Voltar:
+  `docker start espelho`.
+- **Logs:** `docker logs --tail 50 espelho` e `docker logs --tail 50 gowa`.
+- **Conectar o número de novo** (sessão perdida ou nova instalação), no Pi:
+
+  ```bash
+  curl -s -X POST -H 'Content-Type: application/json' -d '{"device_id":"precocaiu"}' http://127.0.0.1:3010/devices
+  curl -s -X POST "http://127.0.0.1:3010/devices/precocaiu/login/code?phone=<DDI+DDD+número, só dígitos>"
+  ```
+
+  O código de 8 caracteres vai no celular do chip: WhatsApp → Configurações
+  (Settings) → Aparelhos conectados (Linked devices) → Conectar um aparelho
+  (Link a device) → "Conectar com número de telefone" (Link with phone number
+  instead). Vence em poucos minutos.
+- **O celular do chip precisa abrir o WhatsApp pelo menos a cada 14 dias**,
+  senão o WhatsApp desconecta os aparelhos vinculados.
+- A sessão (`storages/`) e o estado (`data/`) ficam só no Pi, fora do Git, e
+  entram no backup semanal.

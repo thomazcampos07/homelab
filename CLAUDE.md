@@ -11,7 +11,7 @@ pasta de serviço tem README próprio, em português.
   tokens. O CI barra com gitleaks (`.gitleaks.toml`); o IP `192.168.15.5` e o
   usuário `admin` podem aparecer.
 - **Merge na `main` = deploy no Pi.** Mudança vai por branch + PR e espera os
-  5 checks do CI. Merge só quando o Thomaz pedir.
+  6 checks do CI. Merge só quando o Thomaz pedir.
 - **Logs do Actions são públicos.** Em workflow e script de deploy: nada de
   `set -x`, `cat` em `.env` ou na config da VPN. Imprimir nomes, nunca valores.
 - Serviço novo = pasta nova + entrada em `directories` do

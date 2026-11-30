@@ -81,6 +81,19 @@ jobs:
       - name: actionlint
         run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color
 
+  espelho:
+    name: testes do espelho do WhatsApp
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: unittest
+        run: >-
+          docker run --rm -v "$PWD/whatsapp/espelho:/app:ro" -w /app
+          python:3.13.18-slim-trixie
+          sh -c "pip install -q --no-cache-dir -r requirements.txt && python -m unittest -v"
+
   gitleaks:
     name: segredos e dados pessoais
     runs-on: ubuntu-latest

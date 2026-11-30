@@ -14,3 +14,5 @@ wireguard   DDNS_HC_PING_URL    DDNS_HC_PING_URL
 beszel      BESZEL_KEY          BESZEL_KEY
 beszel      HC_PING_URL         BESZEL_HC_PING_URL
 backup      HC_PING_URL         BACKUP_HC_PING_URL
+whatsapp    WHATSAPP_CANAL      WHATSAPP_CANAL
+whatsapp    WHATSAPP_GRUPOS     WHATSAPP_GRUPOS
