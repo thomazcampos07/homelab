@@ -21,6 +21,9 @@ mensagem para pessoas).
   ficar quadrada; no WhatsApp ela aparecia espremida.
 - A foto é enviada como arquivo, nunca por URL: o `gowa` v9.11.0 falha com
   "file name too long" nas URLs do CDN do Telegram.
+- Grupo com mensagens temporárias: o post sai com o mesmo tempo do grupo,
+  lido do `gowa` (`/group/info`) a cada ciclo com post novo. Sem isso, o
+  WhatsApp mostra "Esta mensagem não desaparecerá" em cada post.
 
 ## Regras
 

@@ -3,11 +3,14 @@
 python -m unittest discover -s whatsapp/espelho
 """
 
+import contextlib
 import io
+import json
 import tempfile
 import unittest
 from datetime import UTC, datetime
 from pathlib import Path
+from unittest import mock
 
 import espelho
 from PIL import Image
@@ -23,17 +26,29 @@ def jpeg(w: int, h: int) -> bytes:
 
 
 class FakeGowa:
-    def __init__(self, fail=False):
+    def __init__(self, fail=False, timers=None, timer_fail=False):
         self.sent: list[tuple] = []
+        self.durations: list[tuple] = []
         self.fail = fail
+        self.timers = timers or {}
+        self.timer_fail = timer_fail
+        self.timer_calls = 0
 
-    def send_image(self, group, caption, image):
+    def disappearing(self, group):
+        self.timer_calls += 1
+        if self.timer_fail:
+            raise RuntimeError("group/info fora")
+        return self.timers.get(group, 0)
+
+    def send_image(self, group, caption, image, duration=0):
         if self.fail:
             raise RuntimeError("gowa fora")
         self.sent.append(("image", group, caption, image))
+        self.durations.append((group, duration))
 
-    def send_text(self, group, text):
+    def send_text(self, group, text, duration=0):
         self.sent.append(("text", group, text))
+        self.durations.append((group, duration))
 
 
 class ParseTest(unittest.TestCase):
@@ -152,6 +167,32 @@ class CycleTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.run_cycle(FakeGowa(fail=True))
         self.assertEqual(self.estado.last_id(), 99)
+
+    def test_segue_as_mensagens_temporarias_de_cada_grupo(self):
+        # Sem o tempo do grupo, o WhatsApp avisa "Esta mensagem não
+        # desaparecerá" em cada post (30/11).
+        self.estado.save(99)
+        gowa = FakeGowa(timers={"g1@g.us": 604800})
+        self.run_cycle(gowa, groups=("g1@g.us", "g2@g.us"))
+        self.assertEqual(
+            gowa.durations,
+            [("g1@g.us", 604800), ("g2@g.us", 0)] * 2,
+        )
+        # Um group/info por grupo no ciclo, não um por post
+        self.assertEqual(gowa.timer_calls, 2)
+
+    def test_sem_ler_o_tempo_do_grupo_manda_mesmo_assim(self):
+        self.estado.save(99)
+        gowa = FakeGowa(timer_fail=True)
+        with self.assertLogs(espelho.log, "WARNING"):
+            self.assertEqual(self.run_cycle(gowa), 2)
+        self.assertEqual(gowa.durations, [("g1@g.us", 0)] * 2)
+
+    def test_sem_post_novo_nao_consulta_o_grupo(self):
+        self.estado.save(101)
+        gowa = FakeGowa(timers={"g1@g.us": 604800})
+        self.run_cycle(gowa)
+        self.assertEqual(gowa.timer_calls, 0)
 
 
 if __name__ == "__main__":
@@ -304,12 +345,12 @@ class FakeGowaIds(FakeGowa):
         self.revoked: list[tuple] = []
         self.revoke_fail = revoke_fail
 
-    def send_image(self, group, caption, image):
-        super().send_image(group, caption, image)
+    def send_image(self, group, caption, image, duration=0):
+        super().send_image(group, caption, image, duration)
         return f"msg-{len(self.sent)}"
 
-    def send_text(self, group, text):
-        super().send_text(group, text)
+    def send_text(self, group, text, duration=0):
+        super().send_text(group, text, duration)
         return f"msg-{len(self.sent)}"
 
     def revoke(self, group, message_id):
@@ -392,3 +433,47 @@ class ApagaTest(unittest.TestCase):
         ids = sorted(self.estado.enviados())
         self.assertEqual(len(ids), espelho.MAX_ENVIADOS)
         self.assertEqual(ids[-1], 200 + espelho.MAX_ENVIADOS + 4)
+
+
+class GowaApiTest(unittest.TestCase):
+    """O que vai para a API do gowa, com o urlopen falso."""
+
+    def setUp(self):
+        self.requests: list = []
+        self.reply: dict = {"code": "SUCCESS", "results": {"message_id": "m1"}}
+        patcher = mock.patch.object(espelho.urllib.request, "urlopen", self.urlopen)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.gowa = espelho.Gowa("http://gowa", "dev")
+
+    def urlopen(self, req, timeout):
+        self.requests.append(req)
+        return contextlib.nullcontext(io.BytesIO(json.dumps(self.reply).encode()))
+
+    def test_le_o_tempo_do_grupo_temporario(self):
+        self.reply = {
+            "code": "SUCCESS",
+            "results": {"IsEphemeral": True, "DisappearingTimer": 604800},
+        }
+        self.assertEqual(self.gowa.disappearing("1@g.us"), 604800)
+        self.assertIn("/group/info?group_id=1%40g.us", self.requests[0].full_url)
+
+    def test_grupo_sem_mensagem_temporaria(self):
+        self.reply = {"code": "SUCCESS", "results": {"IsEphemeral": False}}
+        self.assertEqual(self.gowa.disappearing("1@g.us"), 0)
+
+    def test_texto_leva_o_tempo(self):
+        self.assertEqual(self.gowa.send_text("1@g.us", "oi", 604800), "m1")
+        body = json.loads(self.requests[0].data)
+        self.assertEqual(body["duration"], 604800)
+
+    def test_foto_leva_o_tempo(self):
+        self.gowa.send_image("1@g.us", "oi", b"jpg", 604800)
+        body = self.requests[0].data
+        self.assertIn(b'name="duration"\r\n\r\n604800\r\n', body)
+
+    def test_sem_tempo_nao_manda_o_campo(self):
+        self.gowa.send_text("1@g.us", "oi")
+        self.gowa.send_image("1@g.us", "oi", b"jpg")
+        self.assertNotIn("duration", json.loads(self.requests[0].data))
+        self.assertNotIn(b"duration", self.requests[1].data)
