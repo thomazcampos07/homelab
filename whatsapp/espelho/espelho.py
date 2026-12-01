@@ -258,14 +258,39 @@ class Gowa:
     def _message_id(out: dict) -> str | None:
         return (out.get("results") or {}).get("message_id")
 
-    def send_image(self, group: str, caption: str, image: bytes) -> str | None:
-        body, ctype = multipart(
-            {"phone": group, "caption": caption}, {"image": ("foto.jpg", image)}
+    def _get(self, path: str) -> dict:
+        req = urllib.request.Request(
+            self.base + path, headers={"X-Device-Id": self.device}
         )
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            out = json.loads(resp.read() or b"{}")
+        if out.get("code") != "SUCCESS":
+            raise RuntimeError(
+                f"gowa {path.split('?')[0]}: {out.get('code')} {out.get('message')}"
+            )
+        return out.get("results") or {}
+
+    def disappearing(self, group: str) -> int:
+        """Tempo das mensagens temporárias do grupo, em segundos (0 = desligado).
+        Mensagem enviada sem esse tempo num grupo temporário aparece com o aviso
+        "Esta mensagem não desaparecerá"."""
+        res = self._get("/group/info?group_id=" + urllib.parse.quote(group))
+        return int(res.get("DisappearingTimer") or 0) if res.get("IsEphemeral") else 0
+
+    def send_image(
+        self, group: str, caption: str, image: bytes, duration: int = 0
+    ) -> str | None:
+        fields = {"phone": group, "caption": caption}
+        if duration:
+            fields["duration"] = str(duration)
+        body, ctype = multipart(fields, {"image": ("foto.jpg", image)})
         return self._message_id(self._post("/send/image", body, ctype))
 
-    def send_text(self, group: str, text: str) -> str | None:
-        payload = json.dumps({"phone": group, "message": text}).encode()
+    def send_text(self, group: str, text: str, duration: int = 0) -> str | None:
+        data: dict = {"phone": group, "message": text}
+        if duration:
+            data["duration"] = duration
+        payload = json.dumps(data).encode()
         return self._message_id(
             self._post("/send/message", payload, "application/json")
         )
@@ -279,16 +304,7 @@ class Gowa:
     def session(self) -> tuple[bool, bool]:
         """(conectado ao WhatsApp, número logado). Deslogado só volta com
         pareamento novo; desconectado costuma ser queda passageira."""
-        req = urllib.request.Request(
-            self.base + "/app/status", headers={"X-Device-Id": self.device}
-        )
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            out = json.loads(resp.read() or b"{}")
-        if out.get("code") != "SUCCESS":
-            raise RuntimeError(
-                f"gowa /app/status: {out.get('code')} {out.get('message')}"
-            )
-        res = out.get("results") or {}
+        res = self._get("/app/status")
         return bool(res.get("is_connected")), bool(res.get("is_logged_in"))
 
 
@@ -432,6 +448,19 @@ def cycle(
         log.info("primeira execução: marcado o post %d, nada enviado", newest)
         return 0
     sent = 0
+    timers: dict[str, int] = {}
+
+    def timer(group: str) -> int:
+        # Lido uma vez por ciclo, só quando há post a mandar: segue sozinho se
+        # o tempo das mensagens temporárias do grupo mudar.
+        if group not in timers:
+            try:
+                timers[group] = gowa.disappearing(group)
+            except Exception as e:  # noqa: BLE001 - manda sem o tempo mesmo
+                log.warning("tempo do grupo não lido: %s", str(e)[:150])
+                timers[group] = 0
+        return timers[group]
+
     for post in sorted((p for p in posts if p.id > last), key=lambda p: p.id):
         age = (now - post.date).total_seconds() if post.date else 0
         if age > max_age:
@@ -450,9 +479,9 @@ def cycle(
                 sleep(gap)
             message_id = None
             if image is not None:
-                message_id = gowa.send_image(group, caption, image)
+                message_id = gowa.send_image(group, caption, image, timer(group))
             elif caption:
-                message_id = gowa.send_text(group, caption)
+                message_id = gowa.send_text(group, caption, timer(group))
             if message_id:
                 messages[group] = message_id
         estado.record(post.id, messages)
