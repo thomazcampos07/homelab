@@ -30,6 +30,10 @@ mensagem para pessoas).
 - Primeira execução: só marca o último post como visto (`data/estado.json`);
   o passado não sai.
 - Post com mais de 2 h (`IDADE_MAX`) não sai: preço velho.
+- No máximo 3 posts por ciclo (`MAX_POR_CICLO`), do mais antigo para o mais
+  novo: depois de uma queda do Pi os atrasados saem 3 a cada ciclo, sem
+  rajada (risco de banimento do chip). Post pulado (velho ou convite) não
+  conta no limite.
 - Post com link de convite do WhatsApp (`chat.whatsapp.com/`) não sai: é o
   canal divulgando o grupo, e não faz sentido dentro dele.
 - Erro de envio: o post fica para o próximo ciclo (o estado não avança).

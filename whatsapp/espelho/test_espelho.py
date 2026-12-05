@@ -148,6 +148,29 @@ class CycleTest(unittest.TestCase):
         self.assertEqual(gowa.sent, [])
         self.assertEqual(self.estado.last_id(), 101)
 
+    def test_limite_por_ciclo_manda_os_mais_antigos_e_o_resto_no_proximo(self):
+        self.posts = [espelho.Post(i, f"post {i}", None, NOW) for i in range(1, 6)]
+        self.estado.save(0)
+        gowa = FakeGowa()
+        self.assertEqual(self.run_cycle(gowa), 3)
+        self.assertEqual([s[2] for s in gowa.sent], ["post 1", "post 2", "post 3"])
+        self.assertEqual(self.estado.last_id(), 3)
+        gowa = FakeGowa()
+        self.assertEqual(self.run_cycle(gowa), 2)
+        self.assertEqual([s[2] for s in gowa.sent], ["post 4", "post 5"])
+        self.assertEqual(self.estado.last_id(), 5)
+
+    def test_post_pulado_nao_conta_no_limite(self):
+        old = datetime(2026, 11, 30, 10, 0, tzinfo=UTC)
+        self.posts = [espelho.Post(i, f"post {i}", None, old) for i in (1, 2)] + [
+            espelho.Post(i, f"post {i}", None, NOW) for i in range(3, 7)
+        ]
+        self.estado.save(0)
+        gowa = FakeGowa()
+        self.assertEqual(self.run_cycle(gowa), 3)
+        self.assertEqual([s[2] for s in gowa.sent], ["post 3", "post 4", "post 5"])
+        self.assertEqual(self.estado.last_id(), 5)
+
     def test_post_que_divulga_o_whatsapp_nao_sai_no_grupo(self):
         post = espelho.Post(
             id=102,
