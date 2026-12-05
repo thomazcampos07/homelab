@@ -46,6 +46,7 @@ services:
       INTERVALO: "300"
       IDADE_MAX: "7200"
       MAX_POR_CICLO: "3"
+      PAUSA_ENTRE_POSTS: "20"
       PAUSA_ENTRE_GRUPOS: "20"
     volumes:
       - ./data:/data

@@ -13,11 +13,13 @@ Na primeira execução só marca o último post como visto: o passado não sai.
 Post mais velho que IDADE_MAX não sai (preço velho, Pi que ficou fora do ar).
 No máximo MAX_POR_CICLO posts saem por ciclo, do mais antigo para o mais novo:
 depois de uma queda longa os atrasados saem aos poucos, sem rajada (risco de
-banimento do chip). Post pulado por idade ou por convite não conta no limite.
+banimento do chip), com PAUSA_ENTRE_POSTS segundos entre um e outro. Post
+pulado por idade ou por convite não conta no limite.
 
 Variáveis (ver README): WHATSAPP_CANAL, WHATSAPP_GRUPOS (JIDs separados por
 vírgula), WHATSAPP_AMAZON_TAG, WHATSAPP_HC_PING_URL, GOWA_URL, GOWA_DEVICE,
-INTERVALO, IDADE_MAX, MAX_POR_CICLO, PAUSA_ENTRE_GRUPOS e ESTADO. Para pausar:
+INTERVALO, IDADE_MAX, MAX_POR_CICLO, PAUSA_ENTRE_POSTS, PAUSA_ENTRE_GRUPOS e
+ESTADO. Para pausar:
 `docker stop espelho` (o gowa segue conectado).
 
 Saúde: cada ciclo bom manda um ping ao Healthchecks.io; número deslogado do
@@ -440,6 +442,7 @@ def cycle(
     fetch=http_get,
     sleep=time.sleep,
     max_per_cycle: int = 3,
+    post_gap: float = 20,
 ) -> int:
     """Espelha os posts novos; devolve quantos saíram. Para no primeiro erro
     de envio (o post fica para o próximo ciclo) e depois de max_per_cycle
@@ -483,6 +486,8 @@ def cycle(
             log.info("post %d divulga o WhatsApp, pulado", post.id)
             estado.save(post.id)
             continue
+        if sent:
+            sleep(post_gap)  # sem rajada dentro do ciclo
         caption = to_whatsapp(retag(post.text, amazon_tag))
         image = square_photo(fetch(post.photo)) if post.photo else None
         messages: dict[str, str] = {}
@@ -557,6 +562,7 @@ def main() -> None:
     max_age = float(os.environ.get("IDADE_MAX", "7200"))
     gap = float(os.environ.get("PAUSA_ENTRE_GRUPOS", "20"))
     max_per_cycle = int(os.environ.get("MAX_POR_CICLO", "3"))
+    post_gap = float(os.environ.get("PAUSA_ENTRE_POSTS", "20"))
     estado = Estado(Path(os.environ.get("ESTADO", "/data/estado.json")))
     amazon_tag = os.environ.get("WHATSAPP_AMAZON_TAG", "").strip() or None
     if amazon_tag and not VALID_TAG.match(amazon_tag):
@@ -582,6 +588,7 @@ def main() -> None:
             datetime.now(UTC),
             amazon_tag,
             max_per_cycle=max_per_cycle,
+            post_gap=post_gap,
         )
         sync_deletions(posts, estado, gowa)
         # Uma linha por ciclo: sem ela, "nada novo" parecia travado

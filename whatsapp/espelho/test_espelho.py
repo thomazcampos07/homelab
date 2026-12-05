@@ -160,6 +160,24 @@ class CycleTest(unittest.TestCase):
         self.assertEqual([s[2] for s in gowa.sent], ["post 4", "post 5"])
         self.assertEqual(self.estado.last_id(), 5)
 
+    def test_pausa_entre_posts_do_mesmo_ciclo(self):
+        self.posts = [espelho.Post(i, f"post {i}", None, NOW) for i in range(1, 6)]
+        self.estado.save(0)
+        sleeps = []
+        sent = espelho.cycle(
+            self.posts,
+            self.estado,
+            FakeGowa(),
+            ["g1@g.us"],
+            max_age=7200,
+            gap=0,
+            now=NOW,
+            sleep=sleeps.append,
+            post_gap=20,
+        )
+        self.assertEqual(sent, 3)
+        self.assertEqual(sleeps, [20, 20])
+
     def test_post_pulado_nao_conta_no_limite(self):
         old = datetime(2026, 11, 30, 10, 0, tzinfo=UTC)
         self.posts = [espelho.Post(i, f"post {i}", None, old) for i in (1, 2)] + [
@@ -394,7 +412,14 @@ class ApagaTest(unittest.TestCase):
         self.gowa = FakeGowaIds()
         page = [post(100), post(101), post(102)]
         espelho.cycle(
-            page, self.estado, self.gowa, ["g1@g.us", "g2@g.us"], 7200, 0, NOW
+            page,
+            self.estado,
+            self.gowa,
+            ["g1@g.us", "g2@g.us"],
+            7200,
+            0,
+            NOW,
+            post_gap=0,
         )
 
     def tearDown(self):
