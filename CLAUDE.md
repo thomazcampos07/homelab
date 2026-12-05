@@ -34,6 +34,9 @@ docker run --rm -v "$PWD:/src:ro" debian:trixie-slim bash /src/deploy/test/apply
 
 # Ver o que está aplicado no Pi
 ssh admin@192.168.15.5 'cat ~/docker/.deploy/deployed-sha; docker ps --format "{{.Names}}\t{{.Status}}"'
+
+# Depois de uma queda: rede minuto a minuto e eventos do kernel/Wi-Fi (no SD)
+ssh admin@192.168.15.5 'tail -30 ~/docker/caixa-preta/logs/rede.log; tail -50 ~/docker/caixa-preta/logs/eventos.log'
 ```
 
 Deploy manual (plano B, só com a esteira fora do ar): enviar a versão
@@ -59,6 +62,8 @@ commitada, que é LF, nunca o arquivo do working tree do Windows:
 - Ausência de log não prova evento. Antes de concluir o que aconteceu com o
   Pi, conferir se a fonte (journal, Beszel) poderia ter registrado aquilo.
   Para saber quando o Pi ligou, usar `uptime`: sem RTC, o horário de boot do
-  journal é falso.
+  journal é falso. O Beszel para de gravar quando a rede cai, mesmo com o Pi
+  ligado: para saber se ele estava vivo, ver a `caixa-preta` e os
+  `docker logs -t` dos containers (ficam no SD, fora do log2ram).
 - Comando com `sudo` no Pi: pedir a senha ao Thomaz na hora; nunca gravá-la
   em arquivo ou comando.

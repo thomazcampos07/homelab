@@ -19,6 +19,7 @@ on:
       - "beszel/**"
       - "backup/**"
       - "whatsapp/**"
+      - "caixa-preta/**"
       - "deploy/**"
       - ".github/workflows/deploy.yml"
       - ".github/workflows/ci.yml"
@@ -77,7 +78,7 @@ jobs:
           bundle="$RUNNER_TEMP/bundle"
           mkdir -p "$bundle/repo"
           deploy/render-env.sh "$bundle/env"
-          git archive HEAD pihole wireguard beszel backup whatsapp deploy | tar -x -C "$bundle/repo"
+          git archive HEAD pihole wireguard beszel backup whatsapp caixa-preta deploy | tar -x -C "$bundle/repo"
           git rev-parse HEAD > "$bundle/sha"
           tar -C "$bundle" -czf "$RUNNER_TEMP/bundle.tar.gz" .
           rm -rf "$bundle"

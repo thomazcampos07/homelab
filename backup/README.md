@@ -25,7 +25,8 @@ Roda no Pi em `~/docker/backup/`, usando o rclone em container
   9 dias, avisa no Telegram.
 
 Ficam de fora de propósito: `etc-pihole/` (coberto pelo Teleporter), o
-`root.key` do Unbound (cada instalação gera o seu) e a própria pasta
+`root.key` do Unbound (cada instalação gera o seu), os logs da
+`caixa-preta/` (diagnóstico, sem valor numa restauração) e a própria pasta
 `backup/`, que contém o `rclone.conf` com o token do Drive.
 
 ## ⚠️ A senha da criptografia

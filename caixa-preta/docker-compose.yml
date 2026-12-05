@@ -1,0 +1,42 @@
+services:
+  # Grava no cartao SD o que explica uma queda (journal filtrado + estado da
+  # rede a cada minuto). Detalhes no README desta pasta.
+  # Imagem construida no proprio Pi (pull_policy: build), a partir de ./imagem.
+  caixa-preta:
+    container_name: caixa-preta
+    image: homelab/caixa-preta:local
+    build: ./imagem
+    pull_policy: build
+    # admin (uid 1000), dono de ./logs; 999 e o grupo systemd-journal do Pi,
+    # que da leitura ao journal (arquivos 640 root:systemd-journal)
+    user: "1000:1000"
+    group_add:
+      - "999"
+    # Rede do host: para ver o wlan0/eth0 reais e testar o roteador por eles
+    network_mode: host
+    environment:
+      ROTEADOR: 192.168.15.1
+      IFACES: wlan0 eth0
+      # Repassa o SIGTERM do docker stop ao journalctl, que entao grava o
+      # cursor e, no proximo start, continua de onde parou
+      TINI_KILL_PROCESS_GROUP: "1"
+    volumes:
+      - ./logs:/logs
+      - /var/log/journal:/var/log/journal:ro
+      - /etc/machine-id:/etc/machine-id:ro
+      - /etc/localtime:/etc/localtime:ro
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:size=1m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 48m
+    logging:
+      driver: json-file
+      options:
+        max-size: 100k
+        max-file: "2"
+    restart: unless-stopped

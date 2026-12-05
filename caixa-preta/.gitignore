@@ -1,0 +1,4 @@
+# Os logs ficam so no Pi. O .keep faz o deploy criar a pasta como admin
+# (se o Docker criasse, seria root e o container, uid 1000, nao escreveria).
+logs/*
+!logs/.keep

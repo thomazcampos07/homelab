@@ -62,6 +62,7 @@ docker compose run --rm -T --user 0:0 --entrypoint tar rclone \
   --exclude=docker/.deploy \
   --exclude=docker/pihole/etc-pihole \
   --exclude=docker/pihole/unbound/keys \
+  --exclude=docker/caixa-preta/logs \
   docker extra
 
 docker start beszel >/dev/null
