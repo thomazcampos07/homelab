@@ -37,6 +37,7 @@ flowchart LR
 | [`beszel/`](beszel/) | Monitoring (CPU, memory, disk, temperature, containers) with Telegram alerts, plus a dead man's switch for when the Pi itself is down. |
 | [`backup/`](backup/) | Weekly encrypted backup to Google Drive of all state that Git does not hold. |
 | [`whatsapp/`](whatsapp/) | Mirrors a public Telegram channel into WhatsApp groups: an unofficial WhatsApp client (whatsmeow-based HTTP API) plus a small Python mirror that reposts each new post with the same photo and text. |
+| [`caixa-preta/`](caixa-preta/) | Flight recorder: writes the kernel, Wi-Fi and error lines from the journal, plus one network status line per minute, straight to the SD card, so the cause of an outage survives a power cut that log2ram would lose. |
 | [`deploy/`](deploy/) | CI/CD: every merge to `main` is validated and deployed to the Pi, with `.env` files built from GitHub secrets, health checks and automatic rollback. |
 
 Each folder mirrors a folder in `~/docker/` on the Pi and has its own README
@@ -124,7 +125,7 @@ that of the file on the Pi.
    before the first SSH.
 2. Copy every folder to `~/docker/`:
    ```bash
-   git archive HEAD pihole wireguard beszel backup | ssh admin@192.168.15.5 'mkdir -p ~/docker && tar -x -C ~/docker'
+   git archive HEAD pihole wireguard beszel backup whatsapp caixa-preta | ssh admin@192.168.15.5 'mkdir -p ~/docker && tar -x -C ~/docker'
    ```
 3. Prepare the OS: `~/docker/pihole/setup-host.sh`, then `sudo reboot`. It
    also pins Wi-Fi to 2.4 GHz and schedules the health and DDNS checks.

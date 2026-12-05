@@ -23,7 +23,7 @@ DOCKER=/home/admin/docker
 STATE=$DOCKER/.deploy
 MANIFEST=$STATE/manifest
 # WireGuard por ultimo: o deploy dele derruba o tunel do proprio runner.
-SERVICES=(beszel backup whatsapp pihole wireguard)
+SERVICES=(caixa-preta beszel backup whatsapp pihole wireguard)
 HEALTH_TIMEOUT=${HEALTH_TIMEOUT:-90}
 STABLE_WAIT=${STABLE_WAIT:-10}
 
@@ -85,6 +85,9 @@ for svc in "${SERVICES[@]}"; do
     case "$f" in
       # Scripts de inicializacao do container so valem num container novo
       custom-init/*) recreate=1 ;;
+      # Script numa subpasta e codigo da imagem (ex.: caixa-preta/imagem/);
+      # os da raiz do servico rodam no host
+      */*.sh) recreate=1 ;;
       docker-compose.yml|*.md|.gitignore|*.sh|*.ps1) ;;
       *) recreate=1 ;;
     esac
@@ -163,7 +166,10 @@ install_files() {
   mkdir -p "$dst"  # servico novo
   tar -C "$B/repo/$svc" -cf - . | tar -C "$dst" -xpf - --no-same-owner --no-overwrite-dir
   for f in ${REMOVED_FILES[$svc]}; do rm -f "$dst/$f"; done
-  install -m 600 "$B/env/$svc.env" "$dst/.env"
+  # Servico sem secrets (ex.: caixa-preta) nao tem .env no pacote
+  if [[ -f "$B/env/$svc.env" ]]; then
+    install -m 600 "$B/env/$svc.env" "$dst/.env"
+  fi
   if [[ -n "${CLIENTS[$svc]}" ]]; then
     install -m 600 "$B/env/clients.list" "$dst/clients.list"
   fi
@@ -196,6 +202,8 @@ service_ok() {
     pihole)    docker exec pihole dig @127.0.0.1 google.com +short +time=5 +tries=2 >/dev/null 2>&1 ;;
     beszel)    curl -fsS -m 5 http://localhost:8090/api/health >/dev/null 2>&1 ;;
     whatsapp)  curl -fsS -m 5 http://127.0.0.1:3010/app/info >/dev/null 2>&1 ;;
+    # A primeira linha de rede sai assim que o container sobe
+    caixa-preta) [[ -n "$(find "$DOCKER/caixa-preta/logs/rede.log" -mmin -2 2>/dev/null)" ]] ;;
     wireguard) docker exec wireguard wg show wg0 >/dev/null 2>&1 ;;
     *)         true ;;
   esac
@@ -217,7 +225,9 @@ healthy() {
 # Puxa todas as imagens antes de recriar qualquer coisa: com o Pi-hole fora
 # do ar no meio do caminho, um pull depois dele poderia falhar.
 for svc in "${pending[@]}"; do
-  if ! (cd "$B/repo/$svc" && COMPOSE_PROFILES='*' docker compose --env-file "$B/env/$svc.env" pull --quiet); then
+  env_file=$B/env/$svc.env
+  [[ -f "$env_file" ]] || env_file=/dev/null
+  if ! (cd "$B/repo/$svc" && COMPOSE_PROFILES='*' docker compose --env-file "$env_file" pull --quiet); then
     log "$svc: falha no pull, nada foi alterado"
     exit 1
   fi

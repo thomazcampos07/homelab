@@ -18,6 +18,8 @@ case "$*" in
   *" ps -aq"*) echo c1 ;;
   inspect*) echo "running 0" ;;
   "exec pihole dig"*) [[ -f /tmp/fail ]] && exit 1; exit 0 ;;
+  # O container de verdade grava a primeira linha de rede ao subir
+  *"/caixa-preta up"*) touch /home/admin/docker/caixa-preta/logs/rede.log ;;
   *) exit 0 ;;
 esac
 EOF
@@ -162,10 +164,33 @@ check "compose instalado" "[[ -f $D/whatsapp/docker-compose.yml ]]"
 check ".env novo e 600" "[[ \$(stat -c %a $D/whatsapp/.env) == 600 ]]"
 check "sem valor no log" "! grep -q 'dummy-WHATSAPP' <<<\"\$out\""
 
+echo "== 6e. servico novo sem secrets: sem .env no pacote"
+cp -r /tmp/b6d /tmp/b6e
+cp -r /src/caixa-preta /tmp/b6e/repo/
+: >/tmp/docker.log
+out=$(send /tmp/b6e receive 6-5); rc=$?
+echo "$out" | sed 's/^/    /'
+check "rc 0" "[[ $rc == 0 ]]"
+check "caixa-preta ok" "grep -q 'caixa-preta: ok' <<<\"\$out\""
+check "pull sem .env" "grep -q 'env-file /dev/null pull' /tmp/docker.log"
+check "nenhum .env criado" "[[ ! -e $D/caixa-preta/.env ]]"
+check "pasta de logs do admin" "[[ -f $D/caixa-preta/logs/.keep ]]"
+
+echo "== 6f. script da imagem alterado recria o container"
+cp -r /tmp/b6e /tmp/b6f
+echo "# mudou" >>/tmp/b6f/repo/caixa-preta/imagem/caixa-preta.sh
+: >/tmp/docker.log
+out=$(send /tmp/b6f receive 6-6); rc=$?
+echo "$out" | sed 's/^/    /'
+check "rc 0" "[[ $rc == 0 ]]"
+check "caixa-preta recriado" "grep -q 'caixa-preta up -d --remove-orphans --force-recreate' /tmp/docker.log"
+check "so a caixa-preta mexida" "! grep -q 'whatsapp up' /tmp/docker.log"
+
 echo "== 7. entradas invalidas"
 check "run id invalido" "! SSH_ORIGINAL_COMMAND='status ../x' homelab-deploy 2>/dev/null"
 check "verbo invalido" "! SSH_ORIGINAL_COMMAND='bash 1-1' homelab-deploy 2>/dev/null"
-check "reuso de run" "! send /tmp/b1 receive 1-1 2>/dev/null"
+# Run recente: o receiver guarda so os ultimos KEEP_RUNS, os antigos somem
+check "reuso de run" "! send /tmp/b1 receive 6-6 2>/dev/null"
 
 echo "== falhas: $FAILS"
 exit $FAILS

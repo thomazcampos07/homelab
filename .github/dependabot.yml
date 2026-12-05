@@ -10,6 +10,7 @@ updates:
       - "/beszel"
       - "/backup"
       - "/whatsapp"
+      - "/caixa-preta"
     schedule:
       interval: "weekly"
       day: "saturday"
@@ -18,7 +19,9 @@ updates:
       prefix: "Atualiza imagem"
 
   - package-ecosystem: "docker"
-    directory: "/whatsapp/espelho"
+    directories:
+      - "/whatsapp/espelho"
+      - "/caixa-preta/imagem"
     schedule:
       interval: "weekly"
       day: "saturday"
