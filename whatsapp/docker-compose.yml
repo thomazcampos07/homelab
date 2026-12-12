@@ -4,7 +4,7 @@ services:
   # A sessao do numero fica em ./storages (fora do Git e do deploy).
   gowa:
     container_name: gowa
-    image: aldinokemal2104/go-whatsapp-web-multidevice:v9.11.0
+    image: aldinokemal2104/go-whatsapp-web-multidevice:v9.12.0
     network_mode: host
     environment:
       APP_HOST: 127.0.0.1
