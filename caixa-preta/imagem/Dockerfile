@@ -1,4 +1,4 @@
-FROM debian:trixie-20261123-slim
+FROM debian:trixie-20261218-slim
 
 # journalctl vem no pacote systemd; ip, no iproute2. Sem os "recommends"
 # para a imagem nao trazer o que nao usa.
