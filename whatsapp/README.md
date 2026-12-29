@@ -1,7 +1,7 @@
 # whatsapp
 
-Espelha um canal público do Telegram em grupos do WhatsApp: cada post novo
-do canal sai nos grupos com a mesma foto e o mesmo texto.
+Espelha um canal público do Telegram em grupos e canais do WhatsApp: cada
+post novo sai neles com a mesma foto e o mesmo texto.
 
 | Container | O que faz | Memória |
 |---|---|---|
@@ -10,7 +10,7 @@ do canal sai nos grupos com a mesma foto e o mesmo texto.
 
 **Biblioteca não oficial.** Os termos do WhatsApp proíbem clientes
 automatizados: o número pode ser banido. Por isso o número é um chip só para
-isso, nunca um número pessoal, e o serviço só posta em grupos (nunca manda
+isso, nunca um número pessoal, e o serviço só posta em grupos e canais (nunca manda
 mensagem para pessoas).
 
 ## O que o espelho muda no post
@@ -38,6 +38,9 @@ mensagem para pessoas).
 - Post com link de convite do WhatsApp (`chat.whatsapp.com/`) não sai: é o
   canal divulgando o grupo, e não faz sentido dentro dele.
 - Erro de envio: o post fica para o próximo ciclo (o estado não avança).
+- Canal do WhatsApp: recebe depois dos grupos, e um erro nele só vira aviso no
+  log (`não saiu no canal`). O post se perde no canal, mas não se repete nos
+  grupos, e o Healthchecks não alerta.
 - Com mais de um grupo, 20 s entre um grupo e outro (`PAUSA_ENTRE_GRUPOS`).
 
 ## Saúde (Healthchecks.io)
@@ -57,12 +60,14 @@ segue conectado.
 | Chave | Secret no GitHub | O que é |
 |---|---|---|
 | `WHATSAPP_CANAL` | `WHATSAPP_CANAL` | Nome do canal do Telegram (o que vem depois de `t.me/`) |
-| `WHATSAPP_GRUPOS` | `WHATSAPP_GRUPOS` | IDs dos grupos (`<número>@g.us`), separados por vírgula, sem espaço |
+| `WHATSAPP_GRUPOS` | `WHATSAPP_GRUPOS` | IDs dos grupos (`<número>@g.us`) e canais (`<número>@newsletter`), separados por vírgula, sem espaço |
 | `WHATSAPP_AMAZON_TAG` | `WHATSAPP_AMAZON_TAG` | Tag de afiliado da Amazon só do WhatsApp (`nome-20`), trocada no `tag=` dos links da Amazon para medir as vendas separadas. Fora do formato, o link sai igual ao do canal |
 | `WHATSAPP_HC_PING_URL` | `WHATSAPP_HC_PING_URL` | URL de ping do check `raspberry-pi-whatsapp` no Healthchecks.io (período 5 min, tolerância 15 min). Vazia, o espelho roda sem aviso de saúde |
 
 O ID do grupo sai da API do `gowa`, no Pi:
 `curl -s -H "X-Device-Id: precocaiu" http://127.0.0.1:3010/user/my/groups`.
+O do canal, trocando o fim por `/user/my/newsletters`; o número precisa ser
+dono ou admin do canal.
 
 ## Operação
 
