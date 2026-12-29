@@ -1,4 +1,4 @@
-"""Espelho de um canal público do Telegram em grupos do WhatsApp.
+"""Espelho de um canal público do Telegram em grupos e canais do WhatsApp.
 
 A cada INTERVALO segundos lê a página pública do canal (t.me/s/<canal>, sem
 login), pega os posts novos e manda cada um, com a mesma foto e o mesmo
@@ -16,9 +16,9 @@ depois de uma queda longa os atrasados saem aos poucos, sem rajada (risco de
 banimento do chip), com PAUSA_ENTRE_POSTS segundos entre um e outro. Post
 pulado por idade ou por convite não conta no limite.
 
-Variáveis (ver README): WHATSAPP_CANAL, WHATSAPP_GRUPOS (JIDs separados por
-vírgula), WHATSAPP_AMAZON_TAG, WHATSAPP_HC_PING_URL, GOWA_URL, GOWA_DEVICE,
-INTERVALO, IDADE_MAX, MAX_POR_CICLO, PAUSA_ENTRE_POSTS, PAUSA_ENTRE_GRUPOS e
+Variáveis (ver README): WHATSAPP_CANAL, WHATSAPP_GRUPOS (JIDs de grupo ou de
+canal, separados por vírgula), WHATSAPP_AMAZON_TAG, WHATSAPP_HC_PING_URL,
+GOWA_URL, GOWA_DEVICE, INTERVALO, IDADE_MAX, MAX_POR_CICLO, PAUSA_ENTRE_POSTS, PAUSA_ENTRE_GRUPOS e
 ESTADO. Para pausar:
 `docker stop espelho` (o gowa segue conectado).
 
@@ -56,6 +56,8 @@ ALLOWED = {"b", "strong", "i", "em", "u", "s", "del", "code", "pre", "a"}
 # Post do canal que divulga o próprio grupo ("também estamos no WhatsApp")
 # não faz sentido dentro do grupo: fica de fora.
 CONVITE_WHATSAPP = "chat.whatsapp.com/"
+# Fim do JID de um canal do WhatsApp (o de grupo termina em "@g.us").
+CANAL_WHATSAPP = "@newsletter"
 # Proporção (largura / altura) que o WhatsApp mostra sem espremer.
 MIN_RATIO, MAX_RATIO = 0.8, 1.25
 
@@ -447,7 +449,9 @@ def cycle(
     """Espelha os posts novos; devolve quantos saíram. Para no primeiro erro
     de envio (o post fica para o próximo ciclo) e depois de max_per_cycle
     envios: o estado só avança até o último enviado, o resto sai no ciclo
-    seguinte."""
+    seguinte. Canal vai depois dos grupos e o erro dele só vira aviso: parar
+    ali repetiria o post nos grupos a cada ciclo."""
+    groups = sorted(groups, key=lambda g: g.endswith(CANAL_WHATSAPP))
     if not posts:
         return 0
     last = estado.last_id()
@@ -462,6 +466,8 @@ def cycle(
     def timer(group: str) -> int:
         # Lido uma vez por ciclo, só quando há post a mandar: segue sozinho se
         # o tempo das mensagens temporárias do grupo mudar.
+        if group.endswith(CANAL_WHATSAPP):
+            return 0  # canal não tem mensagem temporária
         if group not in timers:
             try:
                 timers[group] = gowa.disappearing(group)
@@ -495,15 +501,20 @@ def cycle(
             if i:
                 sleep(gap)
             message_id = None
-            if image is not None:
-                message_id = gowa.send_image(group, caption, image, timer(group))
-            elif caption:
-                message_id = gowa.send_text(group, caption, timer(group))
+            try:
+                if image is not None:
+                    message_id = gowa.send_image(group, caption, image, timer(group))
+                elif caption:
+                    message_id = gowa.send_text(group, caption, timer(group))
+            except Exception as e:
+                if not group.endswith(CANAL_WHATSAPP):
+                    raise
+                log.warning("post %d não saiu no canal: %s", post.id, str(e)[:150])
             if message_id:
                 messages[group] = message_id
         estado.record(post.id, messages)
         sent += 1
-        log.info("post %d espelhado em %d grupo(s)", post.id, len(groups))
+        log.info("post %d espelhado em %d destino(s)", post.id, len(messages))
     return sent
 
 
@@ -572,7 +583,7 @@ def main() -> None:
     hc = Healthcheck(os.environ.get("WHATSAPP_HC_PING_URL"))
     if not hc.url:
         log.warning("WHATSAPP_HC_PING_URL vazia: sem aviso de saúde")
-    log.info("espelho no ar: %d grupo(s), ciclo de %ds", len(groups), interval)
+    log.info("espelho no ar: %d destino(s), ciclo de %ds", len(groups), interval)
     prefer_ipv4()
 
     def run_cycle() -> None:

@@ -229,6 +229,31 @@ class CycleTest(unittest.TestCase):
             self.assertEqual(self.run_cycle(gowa), 2)
         self.assertEqual(gowa.durations, [("g1@g.us", 0)] * 2)
 
+    def test_canal_sai_depois_dos_grupos_e_sem_ler_o_tempo(self):
+        self.estado.save(100)
+        gowa = FakeGowa()
+        self.run_cycle(gowa, groups=("c@newsletter", "g1@g.us", "g2@g.us"))
+        self.assertEqual(
+            [s[1] for s in gowa.sent], ["g1@g.us", "g2@g.us", "c@newsletter"]
+        )
+        self.assertEqual(gowa.timer_calls, 2)
+
+    def test_erro_no_canal_nao_repete_o_post_nos_grupos(self):
+        self.estado.save(100)
+
+        class CanalFora(FakeGowa):
+            def send_text(self, group, text, duration=0):
+                if group.endswith("@newsletter"):
+                    raise RuntimeError("canal fora")
+                super().send_text(group, text, duration)
+
+        gowa = CanalFora()
+        destinos = ("g1@g.us", "c@newsletter")
+        self.assertEqual(self.run_cycle(gowa, groups=destinos), 1)
+        self.assertEqual(self.estado.last_id(), 101)
+        self.run_cycle(gowa, groups=destinos)
+        self.assertEqual([s[1] for s in gowa.sent], ["g1@g.us"])
+
     def test_sem_post_novo_nao_consulta_o_grupo(self):
         self.estado.save(101)
         gowa = FakeGowa(timers={"g1@g.us": 604800})
