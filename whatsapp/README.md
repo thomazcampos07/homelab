@@ -35,6 +35,8 @@ mensagem para pessoas).
   do Pi os atrasados saem 3 a cada ciclo, sem rajada (risco de banimento do
   chip). Post pulado (velho ou convite) não
   conta no limite.
+- Post sem link para fora do Telegram não sai: é recado do canal (mensagem
+  fixada, aviso de fixação), não oferta nem cupom.
 - Post com link de convite do WhatsApp (`chat.whatsapp.com/`) não sai: é o
   canal divulgando o grupo, e não faz sentido dentro dele.
 - Erro de envio: o post fica para o próximo ciclo (o estado não avança).

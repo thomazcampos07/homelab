@@ -56,6 +56,10 @@ ALLOWED = {"b", "strong", "i", "em", "u", "s", "del", "code", "pre", "a"}
 # Post do canal que divulga o próprio grupo ("também estamos no WhatsApp")
 # não faz sentido dentro do grupo: fica de fora.
 CONVITE_WHATSAPP = "chat.whatsapp.com/"
+# Oferta e cupom sempre têm link para fora do Telegram. Sem ele é recado do
+# canal (mensagem fixada, aviso "pinned «...»"): em 29/12/2026 os dois saíram
+# no WhatsApp.
+LINK_DE_FORA = re.compile(r'href="https?://(?!(?:t|telegram)\.me[/"])')
 # Fim do JID de um canal do WhatsApp (o de grupo termina em "@g.us").
 CANAL_WHATSAPP = "@newsletter"
 # Proporção (largura / altura) que o WhatsApp mostra sem espremer.
@@ -490,6 +494,10 @@ def cycle(
             continue
         if CONVITE_WHATSAPP in post.text:
             log.info("post %d divulga o WhatsApp, pulado", post.id)
+            estado.save(post.id)
+            continue
+        if not LINK_DE_FORA.search(post.text):
+            log.info("post %d sem link de oferta, pulado", post.id)
             estado.save(post.id)
             continue
         if sent:
